@@ -1,0 +1,2426 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kardio3D - Simulasi Interaktif Jantung & Peredaran Darah</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #060b19;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        h1, h2, h3, .font-display {
+            font-family: 'Space Grotesk', sans-serif;
+        }
+        #canvas-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            background: radial-gradient(circle at 50% 45%, #16284c 0%, #070d1f 75%);
+        }
+        #canvas-container canvas {
+            display: block;
+            width: 100% !important;
+            height: 100% !important;
+            outline: none;
+        }
+        .glass-panel {
+            background: rgba(13, 22, 43, 0.84);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(56, 189, 248, 0.22);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+        }
+        .glass-card {
+            background: rgba(15, 23, 42, 0.92);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            border: 1px solid rgba(99, 102, 241, 0.32);
+        }
+        ::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.4);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(56, 189, 248, 0.45);
+            border-radius: 10px;
+        }
+        .label-3d {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            pointer-events: auto;
+            cursor: pointer;
+            transition: opacity 0.2s, transform 0.15s;
+            z-index: 15;
+        }
+        .label-3d:hover {
+            transform: translate(-50%, -50%) scale(1.08);
+            z-index: 25;
+        }
+        @keyframes pulse-beat {
+            0%, 100% { transform: scale(1); }
+            15% { transform: scale(1.25); }
+            30% { transform: scale(1); }
+            45% { transform: scale(1.15); }
+        }
+        .animate-heartbeat {
+            animation: pulse-beat 0.85s infinite;
+        }
+        @keyframes spin-slow {
+            to { transform: rotate(360deg); }
+        }
+        .spinner {
+            border: 3px solid rgba(56, 189, 248, 0.2);
+            border-top-color: #38bdf8;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin-slow 0.8s linear infinite;
+        }
+        input[type=range] {
+            -webkit-appearance: none;
+            background: rgba(51, 65, 85, 0.8);
+            height: 6px;
+            border-radius: 5px;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #38bdf8;
+            cursor: pointer;
+            box-shadow: 0 0 10px rgba(56, 189, 248, 0.9);
+        }
+        .quiz-option-btn {
+            transition: transform 0.14s ease, background-color 0.2s ease, border-color 0.2s ease;
+        }
+        .quiz-option-btn:hover:not(:disabled) {
+            transform: translateX(3px);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- LOADING & DIAGNOSTIC OVERLAY -->
+    <div id="loading-overlay" class="fixed inset-0 z-50 bg-[#060b19] flex flex-col items-center justify-center p-6 text-center transition-opacity duration-500">
+        <div id="loading-spinner" class="spinner mb-4"></div>
+        <h2 id="loading-title" class="text-lg font-bold text-white mb-1">Memuat Model 3D Kardio3D...</h2>
+        <p id="loading-status" class="text-xs text-sky-400 max-w-md">Menyiapkan mesin grafis WebGL & anatomi jantung interaktif</p>
+        <div id="error-box" class="hidden mt-4 max-w-md bg-rose-950/80 border border-rose-500/50 rounded-2xl p-4 text-left">
+            <p class="text-xs font-bold text-rose-300 mb-1">Terjadi Kendala Tampilan 3D:</p>
+            <p id="error-detail" class="text-xs text-rose-200 leading-relaxed mb-3"></p>
+            <button onclick="location.reload()" class="w-full py-2 px-4 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-semibold transition">
+                Muat Ulang Halaman
+            </button>
+        </div>
+    </div>
+
+    <!-- 3D CANVAS CONTAINER -->
+    <div id="canvas-container"></div>
+
+    <!-- DYNAMIC 3D LABELS LAYER -->
+    <div id="labels-container" class="fixed inset-0 pointer-events-none z-10 overflow-hidden"></div>
+
+    <!-- TOP HEADER BAR -->
+    <header class="fixed top-2.5 left-2.5 right-2.5 z-30 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pointer-events-none">
+        <!-- Brand & Mobile Sidebar Button -->
+        <div class="flex items-center justify-between gap-2 w-full sm:w-auto">
+            <div class="glass-panel rounded-2xl px-3 py-1.5 sm:px-3.5 sm:py-2 flex items-center gap-2 pointer-events-auto">
+                <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-rose-500 to-red-700 flex items-center justify-center shadow-lg shadow-rose-500/30 shrink-0">
+                    <svg id="header-heart-icon" class="w-4 h-4 sm:w-5 sm:h-5 text-white animate-heartbeat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
+                        <path d="M3.22 12H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-sm sm:text-base font-bold tracking-tight text-white flex items-center gap-1.5">
+                        KARDIO<span class="text-sky-400">3D</span>
+                        <span class="hidden md:inline-block text-[10px] font-medium px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/30">INTERAKTIF</span>
+                    </h1>
+                    <p class="text-[10px] sm:text-[11px] text-slate-400 hidden sm:block">Anatomi Jantung & Sistem Peredaran Darah</p>
+                </div>
+            </div>
+
+            <!-- Mobile Sidebar Toggle integrated nicely on top-right for mobile -->
+            <button onclick="toggleSidebar()" id="mobile-sidebar-btn" class="lg:hidden glass-panel px-3 py-2 rounded-2xl text-sky-300 hover:text-white flex items-center gap-1.5 text-xs font-semibold pointer-events-auto shrink-0">
+                <span>☰ Bagian</span>
+            </button>
+        </div>
+
+        <!-- Simulation Mode Tabs -->
+        <div class="glass-panel rounded-2xl p-1 flex items-center gap-1 pointer-events-auto overflow-x-auto max-w-full">
+            <button onclick="setSimulationMode('explore')" id="btn-mode-explore" class="mode-btn px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold transition-all flex items-center gap-1 bg-sky-500 text-slate-950 shadow-md shadow-sky-500/25 whitespace-nowrap shrink-0">
+                <span>Semua</span>
+            </button>
+            <button onclick="setSimulationMode('pulmonary')" id="btn-mode-pulmonary" class="mode-btn px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold transition-all flex items-center gap-1 text-slate-300 hover:bg-slate-800/70 whitespace-nowrap shrink-0">
+                <span class="w-2 h-2 rounded-full bg-blue-400"></span>
+                <span>Peredaran Kecil</span>
+            </button>
+            <button onclick="setSimulationMode('systemic')" id="btn-mode-systemic" class="mode-btn px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold transition-all flex items-center gap-1 text-slate-300 hover:bg-slate-800/70 whitespace-nowrap shrink-0">
+                <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+                <span>Peredaran Besar</span>
+            </button>
+            <div class="h-4 w-[1px] bg-slate-700 mx-0.5 shrink-0"></div>
+            <button onclick="toggleFullBodyView()" id="btn-full-body" class="px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold transition-all flex items-center gap-1 bg-indigo-500/25 text-indigo-200 border border-indigo-400/40 hover:bg-indigo-500/40 whitespace-nowrap shrink-0">
+                <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1"/><path d="m9 20 3-6 3 6"/><path d="m6 8 6 2 6-2"/><path d="M12 10v4"/></svg>
+                <span id="text-full-body">Seluruh Tubuh</span>
+            </button>
+            <button onclick="openQuizModal(true)" id="btn-header-quiz" class="px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold transition-all flex items-center gap-1 bg-amber-500/25 text-amber-200 border border-amber-400/45 hover:bg-amber-500/40 whitespace-nowrap shrink-0">
+                <span>🎯 Kuis</span>
+            </button>
+        </div>
+
+        <!-- Legend -->
+        <div class="glass-panel rounded-2xl px-3.5 py-2 hidden xl:flex items-center gap-4 text-xs pointer-events-auto">
+            <div class="flex items-center gap-1.5">
+                <span class="w-3 h-3 rounded-full bg-rose-500"></span>
+                <span class="text-slate-300">Kaya Oksigen (O₂)</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+                <span class="w-3 h-3 rounded-full bg-blue-500"></span>
+                <span class="text-slate-300">Kaya CO₂</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- LEFT SIDEBAR: LIST OF PARTS -->
+    <aside id="parts-sidebar" class="fixed left-2.5 top-28 sm:top-20 bottom-24 z-30 w-64 glass-panel rounded-2xl flex flex-col transition-transform duration-300 -translate-x-[115%] lg:translate-x-0">
+        <div class="p-3.5 border-b border-slate-700/60 flex items-center justify-between">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-200">Bagian Jantung & Organ</h2>
+            <button onclick="toggleSidebar()" class="lg:hidden text-slate-400 hover:text-white p-1 text-xs font-bold">✕</button>
+        </div>
+        <div class="p-2 text-[11px] text-slate-400 bg-slate-900/40 border-b border-slate-800">
+            Klik bagian pada model 3D atau pilih dari daftar:
+        </div>
+        <div id="parts-list-container" class="flex-1 overflow-y-auto p-2 space-y-1"></div>
+    </aside>
+
+    <!-- CIRCULATION STEP-BY-STEP PANEL -->
+    <div id="circulation-panel" class="fixed left-2.5 right-2.5 sm:left-auto sm:right-3 bottom-24 sm:bottom-auto sm:top-20 z-20 sm:w-96 glass-panel rounded-2xl p-3.5 sm:p-4 hidden transition-all max-h-[46vh] sm:max-h-[75vh] flex flex-col">
+        <div class="flex items-center justify-between mb-1.5 shrink-0">
+            <span id="circ-badge" class="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-400/30">
+                Sistem Peredaran Kecil
+            </span>
+            <button onclick="setSimulationMode('explore')" class="text-xs text-slate-400 hover:text-white px-2 py-0.5 rounded-lg bg-slate-800/70">
+                Tutup ✕
+            </button>
+        </div>
+        <h3 id="circ-title" class="text-sm sm:text-base font-bold text-white mb-1 shrink-0">Peredaran Darah Pulmonal</h3>
+        <p id="circ-desc" class="text-[11px] sm:text-xs text-slate-300 leading-relaxed mb-2.5 shrink-0"></p>
+
+        <div class="bg-slate-950/60 rounded-xl p-2.5 border border-slate-800/80 mb-2.5 flex-1 overflow-y-auto">
+            <div class="text-[10px] sm:text-[11px] font-semibold text-sky-400 uppercase tracking-wider mb-1.5 flex items-center justify-between">
+                <span>Urutan Aliran Darah:</span>
+                <span id="step-indicator" class="text-slate-400 font-normal">Langkah 1/5</span>
+            </div>
+            <div id="circ-steps-list" class="space-y-1.5 text-xs"></div>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 shrink-0">
+            <button onclick="prevCircStep()" class="flex-1 py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition">
+                ← Sebelumnya
+            </button>
+            <button onclick="nextCircStep()" class="flex-1 py-2 px-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-xs font-semibold text-slate-950 transition">
+                Selanjutnya →
+            </button>
+        </div>
+    </div>
+
+    <!-- POP-UP DETAIL MODAL -->
+    <div id="info-modal" class="fixed left-2.5 right-2.5 sm:left-auto sm:right-3 bottom-24 sm:top-20 sm:bottom-auto z-30 sm:w-96 glass-card rounded-2xl p-3.5 sm:p-5 hidden transition-all duration-300 shadow-2xl border-l-4 border-l-rose-500 max-h-[50vh] sm:max-h-[78vh] overflow-y-auto">
+        <div class="flex items-start justify-between gap-2 mb-2">
+            <div>
+                <div class="flex items-center gap-2 mb-1">
+                    <span id="modal-blood-badge" class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30">
+                        Darah Kaya Oksigen (O₂)
+                    </span>
+                </div>
+                <h2 id="modal-title" class="text-lg font-bold text-white leading-tight">Nama Bagian</h2>
+                <p id="modal-latin" class="text-xs italic text-slate-400">Nama Latin</p>
+            </div>
+            <button onclick="closeInfoModal()" class="p-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white transition text-xs font-bold">
+                ✕
+            </button>
+        </div>
+
+        <div class="space-y-2.5 mt-3 text-xs">
+            <div class="bg-slate-900/80 rounded-xl p-3 border border-slate-800">
+                <h4 class="font-semibold text-sky-400 mb-1">Fungsi Utama</h4>
+                <p id="modal-function" class="text-slate-200 leading-relaxed"></p>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+                <div class="bg-slate-900/80 rounded-xl p-2.5 border border-slate-800">
+                    <span class="text-[10px] text-slate-400 block mb-0.5">Asal Darah</span>
+                    <span id="modal-from" class="font-semibold text-slate-100"></span>
+                </div>
+                <div class="bg-slate-900/80 rounded-xl p-2.5 border border-slate-800">
+                    <span class="text-[10px] text-slate-400 block mb-0.5">Tujuan Berikutnya</span>
+                    <span id="modal-to" class="font-semibold text-emerald-400"></span>
+                </div>
+            </div>
+
+            <div class="bg-indigo-950/50 rounded-xl p-2.5 border border-indigo-500/25">
+                <span class="text-[10px] font-bold text-indigo-300 uppercase block mb-0.5">Fakta Medis</span>
+                <p id="modal-fact" class="text-[11px] text-indigo-100 leading-snug"></p>
+            </div>
+        </div>
+    </div>
+
+    <!-- BOTTOM CONTROLS BAR -->
+    <footer class="fixed bottom-2.5 left-2.5 right-2.5 z-30 flex justify-center pointer-events-none">
+        <div class="glass-panel rounded-2xl px-3 py-2 flex flex-wrap items-center justify-center gap-2 sm:gap-3.5 pointer-events-auto max-w-full">
+            <!-- Play / Pause -->
+            <button onclick="togglePlayPause()" id="btn-play-pause" class="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 text-[11px] sm:text-xs font-semibold transition">
+                <span id="text-play-pause">⏸ Jeda</span>
+            </button>
+
+            <!-- BPM Control -->
+            <div class="flex items-center gap-1.5">
+                <span class="text-[11px] sm:text-xs text-slate-300">Detak: <strong id="bpm-value" class="text-white">72 BPM</strong></span>
+                <input type="range" id="bpm-slider" min="30" max="160" value="72" oninput="updateBPM(this.value)" class="w-16 sm:w-28">
+            </div>
+
+            <!-- Transparency / X-Ray -->
+            <button onclick="toggleXRay()" id="btn-xray" class="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-500/25 text-sky-200 border border-sky-400/40 text-[11px] sm:text-xs font-semibold transition">
+                <span>Mode Irisan</span>
+            </button>
+
+            <!-- 3D Labels -->
+            <button onclick="toggleLabels()" id="btn-labels" class="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] sm:text-xs font-semibold transition">
+                <span>Label 3D</span>
+            </button>
+
+            <!-- Full Body Toggle -->
+            <button onclick="toggleFullBodyView()" id="btn-footer-body" class="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-indigo-500/25 hover:bg-indigo-500/40 text-indigo-200 border border-indigo-400/40 text-[11px] sm:text-xs font-semibold transition">
+                <span id="text-footer-body">Seluruh Tubuh</span>
+            </button>
+
+            <!-- Reset Camera -->
+            <button onclick="resetCamera()" title="Reset Kamera" class="px-2.5 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-[11px] sm:text-xs font-semibold transition">
+                ↺ Reset
+            </button>
+        </div>
+    </footer>
+
+    <!-- HOVER TOOLTIP -->
+    <div id="hover-tooltip" class="fixed pointer-events-none z-40 px-2.5 py-1 rounded-lg bg-slate-950/95 text-white text-xs font-medium border border-sky-400/50 shadow-lg hidden transform -translate-x-1/2 -translate-y-full mt-[-10px]"></div>
+
+    <!-- DYNAMIC QUIZ MODAL -->
+    <div id="quiz-modal" class="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-md hidden items-center justify-center p-2.5 sm:p-4">
+        <div class="glass-card w-full max-w-2xl rounded-3xl p-4 sm:p-6 border border-amber-400/35 shadow-2xl max-h-[92vh] flex flex-col">
+            <!-- Quiz Header -->
+            <div class="flex items-center justify-between gap-2 pb-3 border-b border-slate-800 shrink-0">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 text-slate-950 font-extrabold flex items-center justify-center text-base shadow-lg shadow-amber-500/25">
+                        🎯
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <h2 class="text-base sm:text-lg font-bold text-white leading-tight">Kuis Dinamis Kardio3D</h2>
+                            <span id="quiz-seed-badge" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/30">Set #1</span>
+                        </div>
+                        <p class="text-[11px] text-slate-400">Soal diracik acak tiap sesi • Anti-pengulangan</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <button onclick="regenerateQuizSet()" title="Buat Paket Soal Baru" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 text-[11px] font-semibold transition flex items-center gap-1">
+                        <span>🎲 Soal Baru</span>
+                    </button>
+                    <button onclick="closeQuizModal()" class="p-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-bold transition">
+                        ✕
+                    </button>
+                </div>
+            </div>
+
+            <!-- Quiz Body (Active Question View) -->
+            <div id="quiz-active-view" class="flex-1 overflow-y-auto py-3.5 space-y-3.5">
+                <!-- Progress & Score Bar -->
+                <div class="flex items-center justify-between gap-2 text-xs">
+                    <span id="quiz-progress-text" class="font-semibold text-sky-300">Soal 1 dari 6</span>
+                    <div class="flex-1 h-2 bg-slate-800 rounded-full overflow-hidden mx-2">
+                        <div id="quiz-progress-bar" class="h-full bg-gradient-to-r from-sky-400 to-amber-400 transition-all duration-300" style="width: 16%"></div>
+                    </div>
+                    <span id="quiz-score-text" class="font-bold text-emerald-400">Skor: 0</span>
+                </div>
+
+                <!-- Category Tag & 3D Highlight Action -->
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span id="quiz-category-badge" class="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/30">
+                        Kategori Soal
+                    </span>
+                    <button onclick="highlightCurrentQuizPartIn3D()" id="btn-quiz-highlight-3d" class="text-[11px] font-semibold px-2.5 py-1 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/35 text-indigo-200 border border-indigo-400/35 transition flex items-center gap-1">
+                        <span>🔍 Sorot di 3D</span>
+                    </button>
+                </div>
+
+                <!-- Question Prompt -->
+                <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-3.5 sm:p-4">
+                    <p id="quiz-question-text" class="text-sm sm:text-base font-semibold text-white leading-relaxed"></p>
+                </div>
+
+                <!-- Options Container -->
+                <div id="quiz-options-container" class="grid grid-cols-1 gap-2"></div>
+
+                <!-- Instant Explanation Feedback -->
+                <div id="quiz-feedback-box" class="hidden rounded-2xl p-3.5 border text-xs leading-relaxed">
+                    <div class="flex items-center justify-between mb-1">
+                        <span id="quiz-feedback-title" class="font-bold text-sm"></span>
+                    </div>
+                    <p id="quiz-feedback-text" class="text-slate-200"></p>
+                </div>
+            </div>
+
+            <!-- Quiz Summary View -->
+            <div id="quiz-summary-view" class="hidden flex-1 overflow-y-auto py-4 space-y-4">
+                <div class="text-center bg-slate-900/85 border border-slate-800 rounded-2xl p-4 sm:p-5">
+                    <div id="quiz-summary-emoji" class="text-3xl mb-1.5">🏆</div>
+                    <h3 id="quiz-summary-title" class="text-lg sm:text-xl font-bold text-white">Sesi Kuis Selesai!</h3>
+                    <p id="quiz-summary-score" class="text-2xl sm:text-3xl font-extrabold text-amber-400 my-1">0 / 0</p>
+                    <p id="quiz-summary-msg" class="text-xs text-slate-300"></p>
+                </div>
+
+                <div id="quiz-review-list" class="space-y-2 text-xs"></div>
+            </div>
+
+            <!-- Quiz Footer -->
+            <div class="pt-3 border-t border-slate-800 flex items-center justify-between gap-2 shrink-0">
+                <button onclick="closeQuizModal()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 transition">
+                    Kembali ke 3D
+                </button>
+                <div class="flex items-center gap-2">
+                    <button id="btn-quiz-next" onclick="handleQuizNextAction()" disabled class="px-4 py-2 rounded-xl bg-amber-400 disabled:bg-slate-700 disabled:text-slate-500 hover:bg-amber-300 text-slate-950 text-xs font-bold transition">
+                        Soal Berikutnya →
+                    </button>
+                    <button id="btn-quiz-replay" onclick="regenerateQuizSet()" class="hidden px-4 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-bold transition">
+                        🔄 Main Lagi (100% Soal Baru)
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- RELIABLE MULTI-CDN LOADER FOR THREE.JS & ORBITCONTROLS -->
+    <script>
+        function loadScriptWithFallback(urls, callback, errorCallback) {
+            let index = 0;
+            function tryNext() {
+                if (index >= urls.length) {
+                    errorCallback(new Error('Gagal memuat library 3D dari semua server CDN.'));
+                    return;
+                }
+                const script = document.createElement('script');
+                script.src = urls[index];
+                script.async = false;
+                script.onload = () => callback();
+                script.onerror = () => {
+                    index++;
+                    tryNext();
+                };
+                document.head.appendChild(script);
+            }
+            tryNext();
+        }
+
+        const THREE_CDNS = [
+            'https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js',
+            'https://unpkg.com/three@0.128.0/build/three.min.js',
+            'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js'
+        ];
+
+        const ORBIT_CDNS = [
+            'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js',
+            'https://unpkg.com/three@0.128.0/examples/js/controls/OrbitControls.js'
+        ];
+
+        function showFatalError(msg) {
+            document.getElementById('loading-spinner').style.display = 'none';
+            document.getElementById('loading-title').textContent = 'Gagal Memuat Tampilan 3D';
+            document.getElementById('loading-status').style.display = 'none';
+            const errBox = document.getElementById('error-box');
+            document.getElementById('error-detail').textContent = msg;
+            errBox.classList.remove('hidden');
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            document.getElementById('loading-status').textContent = 'Mengunduh engine Three.js...';
+            loadScriptWithFallback(THREE_CDNS, () => {
+                document.getElementById('loading-status').textContent = 'Memuat kontrol kamera 3D...';
+                loadScriptWithFallback(ORBIT_CDNS, () => {
+                    try {
+                        initApp();
+                        const overlay = document.getElementById('loading-overlay');
+                        overlay.style.opacity = '0';
+                        setTimeout(() => overlay.style.display = 'none', 450);
+                    } catch (err) {
+                        console.error(err);
+                        showFatalError('Error inisialisasi WebGL: ' + err.message);
+                    }
+                }, (err) => showFatalError(err.message));
+            }, (err) => showFatalError(err.message));
+        });
+    </script>
+
+    <!-- MAIN 3D APPLICATION SCRIPT -->
+    <script>
+        // =========================================================================
+        // 1. DATABASE ANATOMI JANTUNG & ORGAN TUBUH
+        // =========================================================================
+        const HEART_PARTS_DATA = {
+            right_atrium: {
+                id: 'right_atrium',
+                name: 'Serambi Kanan (Atrium Kanan)',
+                latin: 'Atrium dextrum',
+                bloodType: 'CO2',
+                bloodLabel: 'Darah Kaya CO₂ (Miskin Oksigen)',
+                colorHex: '#2563eb',
+                highlightHex: '#60a5fa',
+                labelPos: [-1.45, 0.65, 0.6],
+                cameraPos: [-3.5, 1.2, 4.8],
+                function: 'Menerima darah kotor yang kaya karbon dioksida (CO₂) dari seluruh tubuh melalui Vena Kava Superior dan Inferior, lalu mengalirkannya ke Bilik Kanan.',
+                from: 'Vena Kava (Seluruh Tubuh)',
+                to: 'Bilik Kanan (via Katup Trikuspid)',
+                fact: 'Di dinding serambi kanan terdapat Nodus Sinoatrial (SA Node) yang berfungsi sebagai alat pacu jantung alami.'
+            },
+            right_ventricle: {
+                id: 'right_ventricle',
+                name: 'Bilik Kanan (Ventrikel Kanan)',
+                latin: 'Ventriculus dexter',
+                bloodType: 'CO2',
+                bloodLabel: 'Darah Kaya CO₂ (Miskin Oksigen)',
+                colorHex: '#1d4ed8',
+                highlightHex: '#3b82f6',
+                labelPos: [-1.1, -1.1, 0.9],
+                cameraPos: [-2.8, -1.2, 5.0],
+                function: 'Memompa darah kaya karbon dioksida (CO₂) keluar dari jantung menuju paru-paru melalui Arteri Pulmonalis untuk pertukaran gas.',
+                from: 'Serambi Kanan',
+                to: 'Arteri Pulmonalis → Paru-paru',
+                fact: 'Tekanan pompa bilik kanan lebih rendah dibanding bilik kiri karena jarak paru-paru sangat dekat dengan jantung.'
+            },
+            left_atrium: {
+                id: 'left_atrium',
+                name: 'Serambi Kiri (Atrium Kiri)',
+                latin: 'Atrium sinistrum',
+                bloodType: 'O2',
+                bloodLabel: 'Darah Kaya O₂ (Oksigen)',
+                colorHex: '#dc2626',
+                highlightHex: '#f87171',
+                labelPos: [1.45, 0.75, 0.4],
+                cameraPos: [3.6, 1.4, 4.8],
+                function: 'Menerima darah bersih yang kaya oksigen (O₂) dari paru-paru melalui Vena Pulmonalis, kemudian mengalirkannya ke Bilik Kiri.',
+                from: 'Vena Pulmonalis (Paru-paru)',
+                to: 'Bilik Kiri (via Katup Bikuspid/Mitral)',
+                fact: 'Serambi kiri terletak di bagian paling belakang (posterior) dari pangkal jantung.'
+            },
+            left_ventricle: {
+                id: 'left_ventricle',
+                name: 'Bilik Kiri (Ventrikel Kiri)',
+                latin: 'Ventriculus sinister',
+                bloodType: 'O2',
+                bloodLabel: 'Darah Kaya O₂ (Oksigen)',
+                colorHex: '#b91c1c',
+                highlightHex: '#ef4444',
+                labelPos: [1.1, -1.25, 0.85],
+                cameraPos: [3.0, -1.2, 5.0],
+                function: 'Memompa darah kaya oksigen (O₂) dengan tekanan tinggi ke seluruh tubuh (dari kepala hingga ujung kaki) melalui Aorta.',
+                from: 'Serambi Kiri',
+                to: 'Aorta → Seluruh Tubuh',
+                fact: 'Merupakan ruang jantung paling berotot dan tebal (sekitar 10-15 mm) untuk menghasilkan tekanan sistemik.'
+            },
+            aorta: {
+                id: 'aorta',
+                name: 'Aorta (Arteri Utama)',
+                latin: 'Aorta ascendens & Arcus aortae',
+                bloodType: 'O2',
+                bloodLabel: 'Darah Kaya O₂ (Oksigen)',
+                colorHex: '#e11d48',
+                highlightHex: '#fb7185',
+                labelPos: [0.35, 2.55, 0.1],
+                cameraPos: [1.5, 3.2, 5.4],
+                function: 'Pembuluh darah arteri terbesar dalam tubuh yang mengalirkan darah beroksigen tinggi dari Bilik Kiri ke seluruh jaringan tubuh.',
+                from: 'Bilik Kiri (via Katup Aorta)',
+                to: 'Arteri Koroner & Seluruh Tubuh',
+                fact: 'Aorta memiliki dinding elastis yang mampu menahan tekanan tinggi saat bilik kiri berkontraksi (sistol).'
+            },
+            vena_cava: {
+                id: 'vena_cava',
+                name: 'Vena Kava (Superior & Inferior)',
+                latin: 'Vena cava superior et inferior',
+                bloodType: 'CO2',
+                bloodLabel: 'Darah Kaya CO₂ (Miskin Oksigen)',
+                colorHex: '#1e40af',
+                highlightHex: '#60a5fa',
+                labelPos: [-1.25, 2.25, -0.2],
+                cameraPos: [-3.4, 2.5, 4.8],
+                function: 'Pembuluh balik terbesar yang membawa darah miskin oksigen (kaya CO₂) dari tubuh bagian atas (Superior) dan bawah (Inferior) kembali ke Serambi Kanan.',
+                from: 'Jaringan Seluruh Tubuh',
+                to: 'Serambi Kanan',
+                fact: 'Vena Kava tidak memiliki katup pemisah saat bermuara langsung ke dalam Serambi Kanan.'
+            },
+            pulmonary_artery: {
+                id: 'pulmonary_artery',
+                name: 'Arteri Pulmonalis',
+                latin: 'Truncus pulmonalis',
+                bloodType: 'CO2',
+                bloodLabel: 'Darah Kaya CO₂ (Miskin Oksigen)',
+                colorHex: '#0284c7',
+                highlightHex: '#38bdf8',
+                labelPos: [-0.45, 1.85, 0.85],
+                cameraPos: [-1.5, 2.4, 5.4],
+                function: 'Satu-satunya pembuluh arteri yang membawa darah miskin oksigen (kaya CO₂) dari Bilik Kanan menuju paru-paru kanan dan kiri.',
+                from: 'Bilik Kanan (via Katup Pulmonal)',
+                to: 'Kapiler Alveolus Paru-paru',
+                fact: 'Meski disebut arteri karena keluar dari jantung, pembuluh ini mengangkut darah kaya karbon dioksida.'
+            },
+            pulmonary_veins: {
+                id: 'pulmonary_veins',
+                name: 'Vena Pulmonalis',
+                latin: 'Venae pulmonales',
+                bloodType: 'O2',
+                bloodLabel: 'Darah Kaya O₂ (Oksigen)',
+                colorHex: '#f43f5e',
+                highlightHex: '#fda4af',
+                labelPos: [1.85, 1.15, -0.1],
+                cameraPos: [4.2, 1.5, 4.5],
+                function: 'Satu-satunya pembuluh vena yang membawa darah bersih kaya oksigen (O₂) dari paru-paru kembali masuk ke Serambi Kiri jantung.',
+                from: 'Paru-paru Kanan & Kiri',
+                to: 'Serambi Kiri',
+                fact: 'Terdapat 4 pembuluh vena pulmonalis (2 dari paru kanan, 2 dari paru kiri) yang bermuara ke serambi kiri.'
+            },
+            heart_valves: {
+                id: 'heart_valves',
+                name: 'Katup Jantung (Trikuspid & Mitral)',
+                latin: 'Valva tricuspidalis & Valva mitralis',
+                bloodType: 'MIX',
+                bloodLabel: 'Pengatur Aliran Satu Arah',
+                colorHex: '#f59e0b',
+                highlightHex: '#fcd34d',
+                labelPos: [0.0, -0.15, 0.7],
+                cameraPos: [0.0, 0.0, 4.8],
+                function: 'Menjaga agar darah mengalir satu arah dari serambi ke bilik dan mencegah darah mengalir balik (regurgitasi) saat bilik memompa.',
+                from: 'Serambi Kanan & Kiri',
+                to: 'Bilik Kanan & Kiri',
+                fact: 'Bunyi detak jantung "Lub-Dub" berasal dari suara menutupnya katup-katup jantung secara berirama.'
+            },
+            lungs: {
+                id: 'lungs',
+                isOrgan: true,
+                name: 'Paru-Paru (Kanan & Kiri)',
+                latin: 'Pulmo dexter et sinister',
+                bloodType: 'GAS',
+                bloodLabel: 'Pertukaran Gas (CO₂ → O₂)',
+                colorHex: '#38bdf8',
+                highlightHex: '#7dd3fc',
+                labelPos: [-3.2, 1.3, 0.5],
+                cameraPos: [0.0, 1.0, 13.0],
+                function: 'Tempat berlangsungnya peredaran darah kecil (pulmonal). Di dalam kantung udara (alveolus), darah melepas karbon dioksida (CO₂) dan mengikat oksigen (O₂) dari udara pernapasan.',
+                from: 'Arteri Pulmonalis (dari Bilik Kanan)',
+                to: 'Vena Pulmonalis → Serambi Kiri',
+                fact: 'Paru-paru manusia memiliki sekitar 300–500 juta alveolus dengan luas permukaan total setara lapangan tenis untuk memaksimalkan difusi oksigen.'
+            },
+            brain_upper_body: {
+                id: 'brain_upper_body',
+                isOrgan: true,
+                name: 'Otak & Tubuh Bagian Atas',
+                latin: 'Encephalon & Caput',
+                bloodType: 'GAS',
+                bloodLabel: 'Penyerapan Oksigen (O₂ → CO₂)',
+                colorHex: '#f472b6',
+                highlightHex: '#fbcfe8',
+                labelPos: [0.0, 5.2, 0.5],
+                cameraPos: [0.0, 2.8, 12.5],
+                function: 'Menerima pasokan darah segar kaya oksigen dan glukosa melalui percabangan lengkung Aorta (Arteri Karotis) untuk menjaga kesadaran, fungsi saraf, dan metabolisme otak.',
+                from: 'Aorta (Lengkung Aorta & Arteri Karotis)',
+                to: 'Vena Kava Superior → Serambi Kanan',
+                fact: 'Meski beratnya hanya sekitar 2% dari massa tubuh, otak mengonsumsi hingga 20% dari total suplai oksigen yang dipompa jantung.'
+            },
+            lower_body_organs: {
+                id: 'lower_body_organs',
+                isOrgan: true,
+                name: 'Organ & Jaringan Tubuh Bawah',
+                latin: 'Viscera & Extremitas inferior',
+                bloodType: 'GAS',
+                bloodLabel: 'Penyerapan Oksigen (O₂ → CO₂)',
+                colorHex: '#a855f7',
+                highlightHex: '#d8b4fe',
+                labelPos: [0.0, -4.3, 0.5],
+                cameraPos: [0.0, -2.0, 14.0],
+                function: 'Meliputi hati, ginjal, saluran pencernaan, dan anggota gerak bawah. Kapiler jaringan menyerap O₂ untuk energi sel serta membuang CO₂ kembali ke pembuluh vena.',
+                from: 'Aorta Desendens (Aorta Turun)',
+                to: 'Vena Kava Inferior → Serambi Kanan',
+                fact: 'Ginjal menyaring sekitar 120–150 liter darah setiap hari dari sirkulasi sistemik untuk menjaga keseimbangan cairan tubuh.'
+            }
+        };
+
+        const CIRCULATION_MODES = {
+            pulmonary: {
+                badge: 'Sistem Peredaran Kecil',
+                badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-400/30',
+                title: 'Peredaran Darah Kecil (Pulmonal)',
+                desc: 'Mengalirkan darah kaya CO₂ dari jantung menuju paru-paru untuk melepaskan CO₂ dan mengikat O₂, lalu kembali ke jantung.',
+                steps: [
+                    { title: '1. Bilik Kanan (Ventrikel Kanan)', detail: 'Memompa darah kaya CO₂ keluar melalui katup pulmonal.', type: 'CO2', focus: 'right_ventricle' },
+                    { title: '2. Arteri Pulmonalis', detail: 'Membawa darah kaya CO₂ menuju paru-paru kanan & kiri.', type: 'CO2', focus: 'pulmonary_artery' },
+                    { title: '3. Kapiler Paru-Paru (Alveolus)', detail: 'Terjadi pertukaran gas: CO₂ dilepaskan, O₂ diikat oleh hemoglobin.', type: 'GAS', focus: 'lungs' },
+                    { title: '4. Vena Pulmonalis', detail: 'Membawa darah segar kaya O₂ kembali menuju jantung.', type: 'O2', focus: 'pulmonary_veins' },
+                    { title: '5. Serambi Kiri (Atrium Kiri)', detail: 'Menerima darah kaya O₂, siap diteruskan ke Bilik Kiri.', type: 'O2', focus: 'left_atrium' }
+                ]
+            },
+            systemic: {
+                badge: 'Sistem Peredaran Besar',
+                badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-400/30',
+                title: 'Peredaran Darah Besar (Sistemik)',
+                desc: 'Mengalirkan darah bersih kaya O₂ dari jantung ke seluruh organ tubuh, lalu membawa kembali darah kaya CO₂ ke jantung.',
+                steps: [
+                    { title: '1. Bilik Kiri (Ventrikel Kiri)', detail: 'Memompa darah kaya O₂ dengan tekanan tinggi menuju Aorta.', type: 'O2', focus: 'left_ventricle' },
+                    { title: '2. Aorta & Arteri Tubuh', detail: 'Menyalurkan darah kaya O₂ ke otak, organ dalam, dan anggota gerak.', type: 'O2', focus: 'aorta' },
+                    { title: '3. Kapiler Otak & Tubuh Bawah', detail: 'O₂ diserap sel tubuh untuk metabolisme; sisa CO₂ masuk ke darah.', type: 'GAS', focus: 'lower_body_organs' },
+                    { title: '4. Vena Kava (Superior & Inferior)', detail: 'Mengumpulkan darah kaya CO₂ dari tubuh bagian atas dan bawah.', type: 'CO2', focus: 'vena_cava' },
+                    { title: '5. Serambi Kanan (Atrium Kanan)', detail: 'Menerima darah kotor kaya CO₂ untuk diteruskan ke Bilik Kanan.', type: 'CO2', focus: 'right_atrium' }
+                ]
+            }
+        };
+
+        // =========================================================================
+        // 2. GLOBAL STATE & THREE.JS VARIABLES
+        // =========================================================================
+        let scene = null;
+        let camera = null;
+        let renderer = null;
+        let controls = null;
+        let raycaster = null;
+        let mouse = null;
+        let heartGroup = null;
+        let fullBodyGroup = null;
+        let particlesGroup = null;
+        let partMeshes = {};
+        let clickableMeshes = [];
+        let valves = [];
+        let bodyVesselMeshes = { pulmonary: [], systemic: [] };
+
+        let isPlaying = true;
+        let bpm = 72;
+        let isXRay = true;
+        let showLabels = true;
+        let isFullBodyView = false;
+        let currentMode = 'explore';
+        let selectedPartId = null;
+        let hoveredPartId = null;
+        let currentCircStep = 0;
+        let clock = null;
+        let beatPhase = 0;
+
+        let bloodParticles = [];
+        let targetCameraPos = null;
+        let targetControlsLookAt = null;
+
+        // =========================================================================
+        // 3. INITIALIZATION
+        // =========================================================================
+        function initApp() {
+            if (typeof THREE === 'undefined') {
+                throw new Error('Library Three.js tidak tersedia di browser.');
+            }
+
+            const container = document.getElementById('canvas-container');
+            clock = new THREE.Clock();
+            targetControlsLookAt = new THREE.Vector3(0, 0.2, 0);
+
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x060b19, 0.015);
+
+            camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 150);
+            camera.position.set(0, 0.6, 8.2);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            container.appendChild(renderer.domElement);
+
+            // OrbitControls (Fallback safely if constructor differs)
+            const OrbitCtrl = THREE.OrbitControls || window.OrbitControls;
+            if (OrbitCtrl) {
+                controls = new OrbitCtrl(camera, renderer.domElement);
+                controls.enableDamping = true;
+                controls.dampingFactor = 0.06;
+                controls.minDistance = 3.2;
+                controls.maxDistance = 30;
+                controls.target.copy(targetControlsLookAt);
+                controls.addEventListener('start', () => {
+                    targetCameraPos = null;
+                });
+            }
+
+            raycaster = new THREE.Raycaster();
+            mouse = new THREE.Vector2();
+
+            setupLighting();
+
+            heartGroup = new THREE.Group();
+            scene.add(heartGroup);
+            buildHeartModel();
+
+            fullBodyGroup = new THREE.Group();
+            scene.add(fullBodyGroup);
+            buildFullBodyModel();
+            fullBodyGroup.visible = false;
+
+            particlesGroup = new THREE.Group();
+            scene.add(particlesGroup);
+            initBloodParticles();
+
+            buildSidebarList();
+            build3DLabels();
+
+            window.addEventListener('resize', onWindowResize);
+            renderer.domElement.addEventListener('pointermove', onPointerMove);
+            renderer.domElement.addEventListener('pointerdown', onPointerDown);
+            renderer.domElement.addEventListener('pointerup', onPointerUp);
+
+            updateTransparencyState();
+            animate();
+        }
+
+        function setupLighting() {
+            const ambientLight = new THREE.AmbientLight(0xcbd5e1, 0.9);
+            scene.add(ambientLight);
+
+            const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
+            keyLight.position.set(5, 8, 8);
+            scene.add(keyLight);
+
+            const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.85);
+            fillLight.position.set(-6, 3, 5);
+            scene.add(fillLight);
+
+            const rimLight = new THREE.DirectionalLight(0xf43f5e, 0.85);
+            rimLight.position.set(0, -5, -6);
+            scene.add(rimLight);
+
+            const innerGlow = new THREE.PointLight(0xff4d6d, 1.3, 8);
+            innerGlow.position.set(0, 0, 0);
+            scene.add(innerGlow);
+        }
+
+        // =========================================================================
+        // 4. PROCEDURAL ORGANIC MATERIAL & HEART MODEL
+        // =========================================================================
+        function createOrganicMaterial(hexColor, transparentMode = true) {
+            return new THREE.MeshPhongMaterial({
+                color: new THREE.Color(hexColor),
+                emissive: new THREE.Color(hexColor),
+                emissiveIntensity: 0.14,
+                specular: new THREE.Color(0xffffff),
+                shininess: 48,
+                transparent: true,
+                opacity: transparentMode ? 0.56 : 0.96,
+                depthWrite: !transparentMode,
+                side: THREE.DoubleSide
+            });
+        }
+
+        function registerPartMesh(partId, mesh) {
+            mesh.userData.partId = partId;
+            clickableMeshes.push(mesh);
+            if (!partMeshes[partId]) {
+                partMeshes[partId] = [];
+            }
+            partMeshes[partId].push(mesh);
+        }
+
+        function deformApex(geometry, shiftX) {
+            const pos = geometry.attributes.position;
+            for (let i = 0; i < pos.count; i++) {
+                const y = pos.getY(i);
+                if (y < 0) {
+                    const factor = Math.abs(y) / 1.5;
+                    pos.setX(i, pos.getX(i) * (1 - factor * 0.42) + shiftX * factor);
+                    pos.setZ(i, pos.getZ(i) * (1 - factor * 0.35));
+                }
+            }
+            geometry.computeVertexNormals();
+        }
+
+        function createValveAssembly(material, cuspsCount) {
+            const group = new THREE.Group();
+            const ringGeo = new THREE.TorusGeometry(0.32, 0.045, 12, 24);
+            ringGeo.rotateX(Math.PI / 2);
+            const ring = new THREE.Mesh(ringGeo, material);
+            group.add(ring);
+
+            for (let i = 0; i < cuspsCount; i++) {
+                const angle = (i / cuspsCount) * Math.PI * 2;
+                const flapGeo = new THREE.ConeGeometry(0.24, 0.28, 12, 1, true);
+                const flap = new THREE.Mesh(flapGeo, material);
+                flap.position.set(Math.cos(angle) * 0.12, -0.1, Math.sin(angle) * 0.12);
+                flap.rotation.z = Math.cos(angle) * 0.35;
+                flap.rotation.x = -Math.sin(angle) * 0.35;
+                group.add(flap);
+            }
+            return group;
+        }
+
+        function buildHeartModel() {
+            // 1. BILIK KANAN (Right Ventricle)
+            const rvGeo = new THREE.SphereGeometry(1.15, 32, 32);
+            rvGeo.scale(0.85, 1.35, 0.82);
+            deformApex(rvGeo, 0.25);
+            const rvMat = createOrganicMaterial(HEART_PARTS_DATA.right_ventricle.colorHex, isXRay);
+            const rvMesh = new THREE.Mesh(rvGeo, rvMat);
+            rvMesh.position.set(-0.62, -0.75, 0.22);
+            rvMesh.rotation.set(0.08, 0.15, -0.24);
+            heartGroup.add(rvMesh);
+            registerPartMesh('right_ventricle', rvMesh);
+
+            // 2. BILIK KIRI (Left Ventricle)
+            const lvGeo = new THREE.SphereGeometry(1.22, 32, 32);
+            lvGeo.scale(0.88, 1.48, 0.88);
+            deformApex(lvGeo, -0.35);
+            const lvMat = createOrganicMaterial(HEART_PARTS_DATA.left_ventricle.colorHex, isXRay);
+            const lvMesh = new THREE.Mesh(lvGeo, lvMat);
+            lvMesh.position.set(0.58, -0.82, -0.05);
+            lvMesh.rotation.set(0.05, -0.15, -0.28);
+            heartGroup.add(lvMesh);
+            registerPartMesh('left_ventricle', lvMesh);
+
+            // Septum Divider
+            const septumGeo = new THREE.BoxGeometry(0.14, 2.2, 1.3);
+            const septumMat = new THREE.MeshPhongMaterial({
+                color: 0x881337,
+                transparent: true,
+                opacity: 0.45
+            });
+            const septumMesh = new THREE.Mesh(septumGeo, septumMat);
+            septumMesh.position.set(-0.02, -0.78, 0.08);
+            septumMesh.rotation.z = -0.25;
+            heartGroup.add(septumMesh);
+
+            // 3. SERAMBI KANAN (Right Atrium)
+            const raGeo = new THREE.SphereGeometry(0.88, 28, 28);
+            raGeo.scale(0.92, 0.95, 0.88);
+            const raMat = createOrganicMaterial(HEART_PARTS_DATA.right_atrium.colorHex, isXRay);
+            const raMesh = new THREE.Mesh(raGeo, raMat);
+            raMesh.position.set(-1.05, 0.55, 0.1);
+            heartGroup.add(raMesh);
+            registerPartMesh('right_atrium', raMesh);
+
+            // 4. SERAMBI KIRI (Left Atrium)
+            const laGeo = new THREE.SphereGeometry(0.84, 28, 28);
+            laGeo.scale(0.92, 0.9, 0.88);
+            const laMat = createOrganicMaterial(HEART_PARTS_DATA.left_atrium.colorHex, isXRay);
+            const laMesh = new THREE.Mesh(laGeo, laMat);
+            laMesh.position.set(0.98, 0.62, -0.15);
+            heartGroup.add(laMesh);
+            registerPartMesh('left_atrium', laMesh);
+
+            // 5. VENA KAVA (Superior & Inferior)
+            const vcMat = createOrganicMaterial(HEART_PARTS_DATA.vena_cava.colorHex, isXRay);
+            const svcCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(-1.05, 1.1, 0.0),
+                new THREE.Vector3(-1.12, 1.9, -0.05),
+                new THREE.Vector3(-1.15, 2.75, -0.1)
+            ]);
+            const svcMesh = new THREE.Mesh(new THREE.TubeGeometry(svcCurve, 20, 0.34, 18, false), vcMat);
+            heartGroup.add(svcMesh);
+            registerPartMesh('vena_cava', svcMesh);
+
+            const ivcCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(-1.05, 0.0, -0.1),
+                new THREE.Vector3(-1.12, -1.2, -0.25),
+                new THREE.Vector3(-1.15, -2.35, -0.3)
+            ]);
+            const ivcMesh = new THREE.Mesh(new THREE.TubeGeometry(ivcCurve, 20, 0.36, 18, false), vcMat);
+            heartGroup.add(ivcMesh);
+            registerPartMesh('vena_cava', ivcMesh);
+
+            // 6. AORTA
+            const aortaMat = createOrganicMaterial(HEART_PARTS_DATA.aorta.colorHex, isXRay);
+            const aortaCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0.32, -0.15, 0.05),
+                new THREE.Vector3(0.22, 1.25, 0.1),
+                new THREE.Vector3(0.05, 2.25, 0.0),
+                new THREE.Vector3(0.45, 2.55, -0.25),
+                new THREE.Vector3(0.85, 2.15, -0.55),
+                new THREE.Vector3(0.75, 0.5, -0.85),
+                new THREE.Vector3(0.65, -2.2, -0.85)
+            ]);
+            const aortaMesh = new THREE.Mesh(new THREE.TubeGeometry(aortaCurve, 40, 0.38, 20, false), aortaMat);
+            heartGroup.add(aortaMesh);
+            registerPartMesh('aorta', aortaMesh);
+
+            [0.05, 0.32, 0.58].forEach((bx, idx) => {
+                const bCurve = new THREE.CatmullRomCurve3([
+                    new THREE.Vector3(bx, 2.35, -0.1 - idx * 0.08),
+                    new THREE.Vector3(bx + (idx - 1) * 0.15, 3.05, -0.15 - idx * 0.08)
+                ]);
+                const bMesh = new THREE.Mesh(new THREE.TubeGeometry(bCurve, 10, 0.11, 12, false), aortaMat);
+                heartGroup.add(bMesh);
+                registerPartMesh('aorta', bMesh);
+            });
+
+            // 7. ARTERI PULMONALIS
+            const paMat = createOrganicMaterial(HEART_PARTS_DATA.pulmonary_artery.colorHex, isXRay);
+            const paTrunkCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(-0.48, -0.15, 0.45),
+                new THREE.Vector3(-0.35, 0.95, 0.55),
+                new THREE.Vector3(-0.15, 1.65, 0.35)
+            ]);
+            const paTrunkMesh = new THREE.Mesh(new THREE.TubeGeometry(paTrunkCurve, 20, 0.31, 18, false), paMat);
+            heartGroup.add(paTrunkMesh);
+            registerPartMesh('pulmonary_artery', paTrunkMesh);
+
+            const lpaCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(-0.15, 1.65, 0.35),
+                new THREE.Vector3(0.65, 1.72, 0.25),
+                new THREE.Vector3(1.65, 1.65, 0.15)
+            ]);
+            const lpaMesh = new THREE.Mesh(new THREE.TubeGeometry(lpaCurve, 18, 0.23, 14, false), paMat);
+            heartGroup.add(lpaMesh);
+            registerPartMesh('pulmonary_artery', lpaMesh);
+
+            const rpaCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(-0.15, 1.65, 0.35),
+                new THREE.Vector3(-0.95, 1.68, 0.2),
+                new THREE.Vector3(-1.75, 1.58, 0.1)
+            ]);
+            const rpaMesh = new THREE.Mesh(new THREE.TubeGeometry(rpaCurve, 18, 0.23, 14, false), paMat);
+            heartGroup.add(rpaMesh);
+            registerPartMesh('pulmonary_artery', rpaMesh);
+
+            // 8. VENA PULMONALIS
+            const pvMat = createOrganicMaterial(HEART_PARTS_DATA.pulmonary_veins.colorHex, isXRay);
+            const pvConfigs = [
+                [new THREE.Vector3(1.95, 0.95, -0.1), new THREE.Vector3(1.2, 0.78, -0.15)],
+                [new THREE.Vector3(1.95, 0.55, -0.2), new THREE.Vector3(1.2, 0.48, -0.18)],
+                [new THREE.Vector3(-1.85, 0.9, -0.45), new THREE.Vector3(0.4, 0.72, -0.45), new THREE.Vector3(0.95, 0.68, -0.25)],
+                [new THREE.Vector3(-1.85, 0.5, -0.5), new THREE.Vector3(0.4, 0.45, -0.48), new THREE.Vector3(0.95, 0.45, -0.25)]
+            ];
+            pvConfigs.forEach(pts => {
+                const curve = new THREE.CatmullRomCurve3(pts);
+                const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 18, 0.15, 12, false), pvMat);
+                heartGroup.add(mesh);
+                registerPartMesh('pulmonary_veins', mesh);
+            });
+
+            // 9. KATUP JANTUNG
+            const valveMat = new THREE.MeshPhongMaterial({
+                color: 0xfbbf24,
+                emissive: 0xd97706,
+                emissiveIntensity: 0.45,
+                shininess: 60,
+                side: THREE.DoubleSide
+            });
+
+            const tricuspidGroup = createValveAssembly(valveMat, 3);
+            tricuspidGroup.position.set(-0.82, -0.05, 0.16);
+            tricuspidGroup.rotation.z = -0.28;
+            heartGroup.add(tricuspidGroup);
+            tricuspidGroup.children.forEach(c => registerPartMesh('heart_valves', c));
+            valves.push({ group: tricuspidGroup });
+
+            const mitralGroup = createValveAssembly(valveMat, 2);
+            mitralGroup.position.set(0.76, -0.05, -0.08);
+            mitralGroup.rotation.z = 0.25;
+            heartGroup.add(mitralGroup);
+            mitralGroup.children.forEach(c => registerPartMesh('heart_valves', c));
+            valves.push({ group: mitralGroup });
+        }
+
+        // =========================================================================
+        // 5. FULL HUMAN BODY HOLOGRAM, VITAL ORGANS & EXTENDED VESSELS
+        // =========================================================================
+        function buildFullBodyModel() {
+            const bodyShellMat = new THREE.MeshPhongMaterial({
+                color: 0x38bdf8,
+                emissive: 0x0369a1,
+                emissiveIntensity: 0.22,
+                transparent: true,
+                opacity: 0.13,
+                side: THREE.DoubleSide,
+                depthWrite: false
+            });
+
+            const bodyWireMat = new THREE.MeshBasicMaterial({
+                color: 0x38bdf8,
+                wireframe: true,
+                transparent: true,
+                opacity: 0.08
+            });
+
+            const addBodySegment = (geo, pos, rot = [0, 0, 0], scale = [1, 1, 1]) => {
+                const mesh = new THREE.Mesh(geo, bodyShellMat);
+                mesh.position.set(...pos);
+                mesh.rotation.set(...rot);
+                mesh.scale.set(...scale);
+                mesh.add(new THREE.Mesh(geo, bodyWireMat));
+                fullBodyGroup.add(mesh);
+            };
+
+            // Head, Neck, Torso, Pelvis
+            addBodySegment(new THREE.SphereGeometry(1.45, 22, 22), [0, 5.4, -0.15], [0, 0, 0], [0.85, 1.12, 0.95]);
+            addBodySegment(new THREE.CylinderGeometry(0.68, 0.85, 1.3, 18), [0, 3.85, -0.15]);
+            addBodySegment(new THREE.CylinderGeometry(2.65, 2.05, 6.8, 24, 10), [0, 0.1, -0.15], [0, 0, 0], [1.15, 1.0, 0.65]);
+            addBodySegment(new THREE.CylinderGeometry(2.05, 1.75, 2.0, 20), [0, -4.1, -0.15], [0, 0, 0], [1.12, 1.0, 0.65]);
+
+            // Arms & Legs
+            [-1, 1].forEach(side => {
+                addBodySegment(new THREE.SphereGeometry(0.85, 16, 16), [side * 3.3, 2.75, -0.15]);
+                addBodySegment(new THREE.CylinderGeometry(0.62, 0.48, 3.6, 14), [side * 3.85, 0.85, -0.1], [0, 0, side * -0.18]);
+                addBodySegment(new THREE.CylinderGeometry(0.46, 0.35, 3.4, 14), [side * 4.35, -2.35, 0.05], [0.1, 0, side * -0.08]);
+
+                addBodySegment(new THREE.CylinderGeometry(0.95, 0.68, 4.6, 16), [side * 1.15, -7.2, -0.1], [0, 0, side * -0.04]);
+                addBodySegment(new THREE.CylinderGeometry(0.65, 0.45, 4.4, 16), [side * 1.28, -11.4, -0.15]);
+            });
+
+            // PARU-PARU (LUNGS)
+            const lungMat = createOrganicMaterial(HEART_PARTS_DATA.lungs.colorHex, true);
+            lungMat.opacity = 0.48;
+            lungMat.emissiveIntensity = 0.28;
+            const lungWire = new THREE.MeshBasicMaterial({ color: 0x7dd3fc, wireframe: true, transparent: true, opacity: 0.18 });
+
+            const rLungGeo = new THREE.SphereGeometry(1.55, 24, 24);
+            rLungGeo.scale(0.75, 1.55, 0.72);
+            const rightLungMesh = new THREE.Mesh(rLungGeo, lungMat);
+            rightLungMesh.add(new THREE.Mesh(rLungGeo, lungWire));
+            rightLungMesh.position.set(-2.35, 1.0, -0.05);
+            rightLungMesh.rotation.z = -0.08;
+            fullBodyGroup.add(rightLungMesh);
+            registerPartMesh('lungs', rightLungMesh);
+
+            const lLungGeo = new THREE.SphereGeometry(1.55, 24, 24);
+            lLungGeo.scale(0.75, 1.55, 0.72);
+            const leftLungMesh = new THREE.Mesh(lLungGeo, lungMat);
+            leftLungMesh.add(new THREE.Mesh(lLungGeo, lungWire));
+            leftLungMesh.position.set(2.35, 1.0, -0.05);
+            leftLungMesh.rotation.z = 0.08;
+            fullBodyGroup.add(leftLungMesh);
+            registerPartMesh('lungs', leftLungMesh);
+
+            // OTAK (BRAIN)
+            const brainMat = createOrganicMaterial(HEART_PARTS_DATA.brain_upper_body.colorHex, true);
+            brainMat.opacity = 0.62;
+            brainMat.emissiveIntensity = 0.32;
+            const brainGeo = new THREE.SphereGeometry(1.02, 24, 24);
+            brainGeo.scale(0.95, 0.85, 1.12);
+            const brainOrganMesh = new THREE.Mesh(brainGeo, brainMat);
+            brainOrganMesh.position.set(0, 5.55, -0.1);
+            fullBodyGroup.add(brainOrganMesh);
+            registerPartMesh('brain_upper_body', brainOrganMesh);
+
+            // ORGAN TUBUH BAWAH (LIVER & KIDNEYS)
+            const lowerMat = createOrganicMaterial(HEART_PARTS_DATA.lower_body_organs.colorHex, true);
+            lowerMat.opacity = 0.58;
+            lowerMat.emissiveIntensity = 0.32;
+
+            const liverGeo = new THREE.SphereGeometry(0.95, 20, 20);
+            liverGeo.scale(1.45, 0.65, 0.75);
+            const liverMesh = new THREE.Mesh(liverGeo, lowerMat);
+            liverMesh.position.set(-0.35, -3.3, 0.05);
+            fullBodyGroup.add(liverMesh);
+            registerPartMesh('lower_body_organs', liverMesh);
+
+            [-0.85, 0.85].forEach(kx => {
+                const kidneyGeo = new THREE.SphereGeometry(0.45, 18, 18);
+                kidneyGeo.scale(0.75, 1.25, 0.65);
+                const kidneyMesh = new THREE.Mesh(kidneyGeo, lowerMat);
+                kidneyMesh.position.set(kx, -4.35, -0.25);
+                fullBodyGroup.add(kidneyMesh);
+                registerPartMesh('lower_body_organs', kidneyMesh);
+            });
+
+            // EXTENDED VASCULAR TUBES
+            const sysArteryMat = new THREE.MeshPhongMaterial({
+                color: 0xf43f5e, emissive: 0xe11d48, emissiveIntensity: 0.25, transparent: true, opacity: 0.7
+            });
+            const sysVeinMat = new THREE.MeshPhongMaterial({
+                color: 0x3b82f6, emissive: 0x1d4ed8, emissiveIntensity: 0.25, transparent: true, opacity: 0.7
+            });
+
+            const addVesselTube = (points, radius, mat, circuit) => {
+                const curve = new THREE.CatmullRomCurve3(points);
+                const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, radius, 10, false), mat);
+                fullBodyGroup.add(mesh);
+                bodyVesselMeshes[circuit].push(mesh);
+            };
+
+            // Carotid & Jugular
+            addVesselTube([new THREE.Vector3(0.2, 2.8, -0.1), new THREE.Vector3(0.35, 4.1, -0.05), new THREE.Vector3(0.25, 5.2, -0.1)], 0.11, sysArteryMat, 'systemic');
+            addVesselTube([new THREE.Vector3(-0.35, 5.2, -0.1), new THREE.Vector3(-0.75, 3.9, -0.1), new THREE.Vector3(-1.15, 2.7, -0.1)], 0.12, sysVeinMat, 'systemic');
+
+            // Arms
+            [-1, 1].forEach(side => {
+                addVesselTube([new THREE.Vector3(side * 0.4, 2.45, -0.15), new THREE.Vector3(side * 2.8, 2.65, -0.1), new THREE.Vector3(side * 3.85, 0.5, -0.05), new THREE.Vector3(side * 4.25, -2.5, 0.05)], 0.08, sysArteryMat, 'systemic');
+                addVesselTube([new THREE.Vector3(side * 4.1, -2.5, 0.1), new THREE.Vector3(side * 3.65, 0.5, 0.0), new THREE.Vector3(side * 2.5, 2.45, -0.05), new THREE.Vector3(-1.12, 2.45, -0.08)], 0.08, sysVeinMat, 'systemic');
+            });
+
+            // Descending Aorta, IVC & Legs
+            addVesselTube([new THREE.Vector3(0.65, -2.1, -0.85), new THREE.Vector3(0.35, -3.5, -0.35), new THREE.Vector3(0.25, -4.6, -0.2)], 0.22, sysArteryMat, 'systemic');
+            addVesselTube([new THREE.Vector3(-0.85, -4.6, -0.25), new THREE.Vector3(-1.05, -3.4, -0.28), new THREE.Vector3(-1.15, -2.3, -0.3)], 0.23, sysVeinMat, 'systemic');
+
+            [-1, 1].forEach(side => {
+                addVesselTube([new THREE.Vector3(0.25, -4.5, -0.2), new THREE.Vector3(side * 1.05, -5.8, -0.1), new THREE.Vector3(side * 1.25, -10.5, -0.12)], 0.1, sysArteryMat, 'systemic');
+                addVesselTube([new THREE.Vector3(side * 1.1, -10.5, -0.05), new THREE.Vector3(side * 0.85, -5.8, -0.05), new THREE.Vector3(-0.85, -4.5, -0.25)], 0.1, sysVeinMat, 'systemic');
+            });
+
+            // Pulmonary Extensions
+            addVesselTube([new THREE.Vector3(-1.7, 1.58, 0.1), new THREE.Vector3(-2.35, 1.35, 0.0), new THREE.Vector3(-2.5, 0.65, -0.1)], 0.14, sysVeinMat, 'pulmonary');
+            addVesselTube([new THREE.Vector3(1.6, 1.65, 0.15), new THREE.Vector3(2.35, 1.35, 0.0), new THREE.Vector3(2.5, 0.65, -0.1)], 0.14, sysVeinMat, 'pulmonary');
+        }
+
+        // =========================================================================
+        // 6. BLOOD FLOW PARTICLE SYSTEM
+        // =========================================================================
+        function initBloodParticles() {
+            const pulmonaryPathRightLung = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(-1.12, 2.5, -0.08),
+                new THREE.Vector3(-1.05, 0.55, 0.1),
+                new THREE.Vector3(-0.62, -0.85, 0.25),
+                new THREE.Vector3(-0.35, 0.95, 0.55),
+                new THREE.Vector3(-1.75, 1.58, 0.1),
+                new THREE.Vector3(-2.45, 1.0, -0.05),
+                new THREE.Vector3(-1.85, 0.7, -0.45),
+                new THREE.Vector3(0.95, 0.62, -0.15)
+            ]);
+
+            const pulmonaryPathLeftLung = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(-1.12, -2.1, -0.25),
+                new THREE.Vector3(-1.05, 0.55, 0.1),
+                new THREE.Vector3(-0.62, -0.85, 0.25),
+                new THREE.Vector3(-0.35, 0.95, 0.55),
+                new THREE.Vector3(1.65, 1.65, 0.15),
+                new THREE.Vector3(2.45, 1.0, -0.05),
+                new THREE.Vector3(1.95, 0.75, -0.15),
+                new THREE.Vector3(0.98, 0.62, -0.15)
+            ]);
+
+            const systemicPathUpper = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0.98, 0.62, -0.15),
+                new THREE.Vector3(0.58, -0.95, -0.05),
+                new THREE.Vector3(0.22, 1.25, 0.1),
+                new THREE.Vector3(0.25, 2.75, -0.1),
+                new THREE.Vector3(0.32, 4.15, -0.05),
+                new THREE.Vector3(0.0, 5.55, -0.1),
+                new THREE.Vector3(-0.65, 4.0, -0.1),
+                new THREE.Vector3(-1.15, 2.65, -0.1),
+                new THREE.Vector3(-1.05, 0.55, 0.1)
+            ]);
+
+            const systemicPathLower = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0.98, 0.62, -0.15),
+                new THREE.Vector3(0.58, -0.95, -0.05),
+                new THREE.Vector3(0.22, 1.25, 0.1),
+                new THREE.Vector3(0.82, 2.1, -0.55),
+                new THREE.Vector3(0.65, -2.1, -0.85),
+                new THREE.Vector3(0.35, -3.5, -0.35),
+                new THREE.Vector3(0.0, -4.45, -0.2),
+                new THREE.Vector3(-0.85, -4.4, -0.25),
+                new THREE.Vector3(-1.15, -2.2, -0.3),
+                new THREE.Vector3(-1.05, 0.55, 0.1)
+            ]);
+
+            const cellGeo = new THREE.SphereGeometry(0.085, 8, 8);
+            cellGeo.scale(1.2, 0.75, 1.2);
+
+            const createParticlesForPath = (curve, circuitType, count, swapPoint) => {
+                for (let i = 0; i < count; i++) {
+                    const mat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+                    const mesh = new THREE.Mesh(cellGeo, mat);
+                    particlesGroup.add(mesh);
+                    bloodParticles.push({
+                        mesh,
+                        curve,
+                        circuitType,
+                        t: i / count,
+                        speed: 0.15 + Math.random() * 0.03,
+                        swapPoint,
+                        offset: new THREE.Vector3(
+                            (Math.random() - 0.5) * 0.15,
+                            (Math.random() - 0.5) * 0.15,
+                            (Math.random() - 0.5) * 0.15
+                        )
+                    });
+                }
+            };
+
+            createParticlesForPath(pulmonaryPathRightLung, 'pulmonary', 36, 0.65);
+            createParticlesForPath(pulmonaryPathLeftLung, 'pulmonary', 36, 0.65);
+            createParticlesForPath(systemicPathUpper, 'systemic', 40, 0.62);
+            createParticlesForPath(systemicPathLower, 'systemic', 44, 0.63);
+        }
+
+        function updateBloodParticles(dt, pulseBoost) {
+            const speedMultiplier = (bpm / 72) * (0.65 + pulseBoost * 0.85);
+
+            bloodParticles.forEach(p => {
+                if (currentMode === 'pulmonary' && p.circuitType !== 'pulmonary') {
+                    p.mesh.visible = false;
+                    return;
+                }
+                if (currentMode === 'systemic' && p.circuitType !== 'systemic') {
+                    p.mesh.visible = false;
+                    return;
+                }
+                p.mesh.visible = true;
+
+                p.t += p.speed * dt * speedMultiplier;
+                if (p.t > 1) p.t -= 1;
+
+                const pos = p.curve.getPointAt(p.t);
+                p.mesh.position.copy(pos).add(p.offset);
+
+                if (p.circuitType === 'pulmonary') {
+                    p.mesh.material.color.setHex(p.t < p.swapPoint ? 0x38bdf8 : 0xf43f5e);
+                } else {
+                    p.mesh.material.color.setHex(p.t < p.swapPoint ? 0xf43f5e : 0x38bdf8);
+                }
+            });
+        }
+
+        // =========================================================================
+        // 7. HEARTBEAT ANIMATION
+        // =========================================================================
+        function updateHeartbeatAnimation(dt) {
+            if (!isPlaying) return 0;
+
+            const freq = bpm / 60;
+            beatPhase = (beatPhase + dt * freq) % 1.0;
+
+            const atrialWave = Math.sin(Math.min(beatPhase / 0.25, 1) * Math.PI);
+            let ventWave = 0;
+            if (beatPhase >= 0.22 && beatPhase <= 0.58) {
+                ventWave = Math.sin(((beatPhase - 0.22) / 0.36) * Math.PI);
+            }
+            let arteryWave = 0;
+            if (beatPhase >= 0.30 && beatPhase <= 0.68) {
+                arteryWave = Math.sin(((beatPhase - 0.30) / 0.38) * Math.PI);
+            }
+
+            ['right_atrium', 'left_atrium'].forEach(id => {
+                if (partMeshes[id]) {
+                    const s = 1 - atrialWave * 0.08 + ventWave * 0.04;
+                    partMeshes[id].forEach(m => m.scale.set(s, s, s));
+                }
+            });
+
+            ['right_ventricle', 'left_ventricle'].forEach(id => {
+                if (partMeshes[id]) {
+                    const sXZ = 1 - ventWave * 0.11;
+                    const sY = 1 - ventWave * 0.06;
+                    partMeshes[id].forEach(m => m.scale.set(sXZ, sY, sXZ));
+                }
+            });
+
+            ['aorta', 'pulmonary_artery'].forEach(id => {
+                if (partMeshes[id]) {
+                    const s = 1 + arteryWave * 0.055;
+                    partMeshes[id].forEach(m => m.scale.set(s, 1, s));
+                }
+            });
+
+            valves.forEach(v => {
+                const openAmount = Math.max(0, 1 - ventWave * 1.4);
+                v.group.children.forEach((child, idx) => {
+                    if (idx > 0) child.scale.y = 0.7 + openAmount * 0.5;
+                });
+            });
+
+            heartGroup.rotation.y = Math.sin(beatPhase * Math.PI * 2) * 0.03;
+            heartGroup.position.y = -ventWave * 0.05;
+
+            return ventWave;
+        }
+
+        // =========================================================================
+        // 8. INTERACTION & RAYCASTING
+        // =========================================================================
+        let pointerDownPos = { x: 0, y: 0 };
+
+        function onPointerDown(event) {
+            pointerDownPos = { x: event.clientX, y: event.clientY };
+        }
+
+        function onPointerMove(event) {
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+            const activeMeshes = clickableMeshes.filter(m => {
+                const data = HEART_PARTS_DATA[m.userData.partId];
+                return !data.isOrgan || isFullBodyView;
+            });
+            const intersects = raycaster.intersectObjects(activeMeshes, false);
+
+            const tooltip = document.getElementById('hover-tooltip');
+
+            if (intersects.length > 0) {
+                const hitPartId = intersects[0].object.userData.partId;
+                document.body.style.cursor = 'pointer';
+
+                if (hoveredPartId !== hitPartId) {
+                    hoveredPartId = hitPartId;
+                    updateHighlights();
+                }
+
+                tooltip.textContent = HEART_PARTS_DATA[hitPartId].name;
+                tooltip.style.left = `${event.clientX}px`;
+                tooltip.style.top = `${event.clientY}px`;
+                tooltip.classList.remove('hidden');
+            } else {
+                document.body.style.cursor = 'grab';
+                if (hoveredPartId !== null) {
+                    hoveredPartId = null;
+                    updateHighlights();
+                }
+                tooltip.classList.add('hidden');
+            }
+        }
+
+        function onPointerUp(event) {
+            const dist = Math.hypot(event.clientX - pointerDownPos.x, event.clientY - pointerDownPos.y);
+            if (dist > 6) return;
+
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+            const activeMeshes = clickableMeshes.filter(m => {
+                const data = HEART_PARTS_DATA[m.userData.partId];
+                return !data.isOrgan || isFullBodyView;
+            });
+            const intersects = raycaster.intersectObjects(activeMeshes, false);
+
+            if (intersects.length > 0) {
+                selectHeartPart(intersects[0].object.userData.partId);
+            }
+        }
+
+        function selectHeartPart(partId) {
+            const data = HEART_PARTS_DATA[partId];
+            if (!data) return;
+
+            if (data.isOrgan && !isFullBodyView) {
+                toggleFullBodyView(true);
+            }
+
+            selectedPartId = partId;
+            updateHighlights();
+            updateSidebarActiveState();
+
+            if (data.cameraPos) {
+                targetCameraPos = new THREE.Vector3(...data.cameraPos);
+            }
+
+            const modal = document.getElementById('info-modal');
+            const badge = document.getElementById('modal-blood-badge');
+            
+            document.getElementById('modal-title').textContent = data.name;
+            document.getElementById('modal-latin').textContent = data.latin;
+            document.getElementById('modal-function').textContent = data.function;
+            document.getElementById('modal-from').textContent = data.from;
+            document.getElementById('modal-to').textContent = data.to;
+            document.getElementById('modal-fact').textContent = data.fact;
+
+            badge.textContent = data.bloodLabel;
+            if (data.bloodType === 'O2') {
+                badge.className = 'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30';
+                modal.style.borderLeftColor = '#f43f5e';
+            } else if (data.bloodType === 'CO2') {
+                badge.className = 'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30';
+                modal.style.borderLeftColor = '#3b82f6';
+            } else if (data.bloodType === 'GAS') {
+                badge.className = 'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30';
+                modal.style.borderLeftColor = '#a855f7';
+            } else {
+                badge.className = 'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30';
+                modal.style.borderLeftColor = '#f59e0b';
+            }
+
+            modal.classList.remove('hidden');
+
+            if (window.innerWidth < 1024) {
+                document.getElementById('parts-sidebar').classList.add('-translate-x-[115%]');
+            }
+        }
+
+        function closeInfoModal() {
+            document.getElementById('info-modal').classList.add('hidden');
+            selectedPartId = null;
+            updateHighlights();
+            updateSidebarActiveState();
+        }
+
+        function updateHighlights() {
+            Object.keys(HEART_PARTS_DATA).forEach(partId => {
+                const meshes = partMeshes[partId] || [];
+                const data = HEART_PARTS_DATA[partId];
+                const isSelected = (selectedPartId === partId);
+                const isHovered = (hoveredPartId === partId);
+
+                meshes.forEach(mesh => {
+                    const baseOpacity = data.isOrgan ? 0.54 : (isXRay ? 0.56 : 0.96);
+                    if (isSelected) {
+                        mesh.material.emissive = new THREE.Color(data.highlightHex);
+                        mesh.material.emissiveIntensity = 0.65;
+                        mesh.material.opacity = data.isOrgan ? 0.85 : (isXRay ? 0.85 : 1.0);
+                    } else if (isHovered) {
+                        mesh.material.emissive = new THREE.Color(data.highlightHex);
+                        mesh.material.emissiveIntensity = 0.42;
+                        mesh.material.opacity = data.isOrgan ? 0.74 : (isXRay ? 0.75 : 1.0);
+                    } else {
+                        mesh.material.emissive = new THREE.Color(data.colorHex);
+                        mesh.material.emissiveIntensity = data.isOrgan ? 0.26 : 0.14;
+                        mesh.material.opacity = baseOpacity;
+                    }
+                });
+            });
+        }
+
+        // =========================================================================
+        // 9. FULL BODY VIEW & CIRCULATION MODES
+        // =========================================================================
+        function toggleFullBodyView(forceState = null) {
+            isFullBodyView = forceState !== null ? forceState : !isFullBodyView;
+            fullBodyGroup.visible = isFullBodyView;
+
+            const headerBtn = document.getElementById('btn-full-body');
+            const headerTxt = document.getElementById('text-full-body');
+            const footerBtn = document.getElementById('btn-footer-body');
+            const footerTxt = document.getElementById('text-footer-body');
+
+            if (isFullBodyView) {
+                headerBtn.classList.remove('bg-indigo-500/25', 'text-indigo-200');
+                headerBtn.classList.add('bg-indigo-500', 'text-white', 'shadow-md');
+                headerTxt.textContent = 'Fokus Jantung';
+
+                footerBtn.classList.remove('bg-indigo-500/25', 'text-indigo-200');
+                footerBtn.classList.add('bg-indigo-500', 'text-white');
+                footerTxt.textContent = 'Fokus Jantung';
+
+                if (!isXRay) toggleXRay();
+
+                targetCameraPos = currentMode === 'pulmonary'
+                    ? new THREE.Vector3(0, 1.0, 12.8)
+                    : new THREE.Vector3(0, 0.2, 21.8);
+            } else {
+                headerBtn.classList.add('bg-indigo-500/25', 'text-indigo-200');
+                headerBtn.classList.remove('bg-indigo-500', 'text-white', 'shadow-md');
+                headerTxt.textContent = 'Seluruh Tubuh';
+
+                footerBtn.classList.add('bg-indigo-500/25', 'text-indigo-200');
+                footerBtn.classList.remove('bg-indigo-500', 'text-white');
+                footerTxt.textContent = 'Seluruh Tubuh';
+
+                if (selectedPartId && HEART_PARTS_DATA[selectedPartId]?.isOrgan) {
+                    closeInfoModal();
+                }
+
+                targetCameraPos = currentMode === 'explore'
+                    ? new THREE.Vector3(0, 0.6, 8.2)
+                    : new THREE.Vector3(0, 0.5, 11.2);
+            }
+
+            updateVesselHighlights();
+        }
+
+        function updateVesselHighlights() {
+            if (!isFullBodyView) return;
+            ['pulmonary', 'systemic'].forEach(circuit => {
+                const isHighlighted = (currentMode === 'explore' || currentMode === circuit);
+                bodyVesselMeshes[circuit].forEach(mesh => {
+                    mesh.material.opacity = isHighlighted ? 0.78 : 0.14;
+                    mesh.material.emissiveIntensity = isHighlighted ? 0.35 : 0.05;
+                });
+            });
+        }
+
+        function setSimulationMode(mode) {
+            currentMode = mode;
+            currentCircStep = 0;
+
+            document.querySelectorAll('.mode-btn').forEach(btn => {
+                btn.classList.remove('bg-sky-500', 'text-slate-950', 'shadow-md', 'shadow-sky-500/25');
+                btn.classList.add('text-slate-300', 'hover:bg-slate-800/70');
+            });
+            const activeBtn = document.getElementById(`btn-mode-${mode}`);
+            activeBtn.classList.remove('text-slate-300', 'hover:bg-slate-800/70');
+            activeBtn.classList.add('bg-sky-500', 'text-slate-950', 'shadow-md', 'shadow-sky-500/25');
+
+            const circPanel = document.getElementById('circulation-panel');
+
+            if (mode === 'explore') {
+                circPanel.classList.add('hidden');
+                targetCameraPos = isFullBodyView
+                    ? new THREE.Vector3(0, 0.2, 21.8)
+                    : new THREE.Vector3(0, 0.6, 8.2);
+                selectedPartId = null;
+                updateHighlights();
+                updateVesselHighlights();
+            } else {
+                document.getElementById('info-modal').classList.add('hidden');
+
+                if (!isFullBodyView) {
+                    toggleFullBodyView(true);
+                }
+
+                if (!isXRay) toggleXRay();
+
+                targetCameraPos = mode === 'pulmonary'
+                    ? new THREE.Vector3(0, 1.0, 12.8)
+                    : new THREE.Vector3(0, 0.1, 21.8);
+
+                updateVesselHighlights();
+
+                const cfg = CIRCULATION_MODES[mode];
+                const badge = document.getElementById('circ-badge');
+                badge.textContent = cfg.badge;
+                badge.className = `text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${cfg.badgeClass}`;
+                document.getElementById('circ-title').textContent = cfg.title;
+                document.getElementById('circ-desc').textContent = cfg.desc;
+
+                circPanel.classList.remove('hidden');
+                renderCirculationSteps();
+            }
+        }
+
+        function renderCirculationSteps() {
+            if (currentMode === 'explore') return;
+            const cfg = CIRCULATION_MODES[currentMode];
+            const listEl = document.getElementById('circ-steps-list');
+            document.getElementById('step-indicator').textContent = `Langkah ${currentCircStep + 1}/${cfg.steps.length}`;
+
+            listEl.innerHTML = cfg.steps.map((step, idx) => {
+                const isActive = idx === currentCircStep;
+                const dotColor = step.type === 'O2' ? 'bg-rose-500' : (step.type === 'CO2' ? 'bg-blue-400' : 'bg-purple-400');
+                return `
+                    <div onclick="jumpToCircStep(${idx})" class="p-2 rounded-lg cursor-pointer transition border ${isActive ? 'bg-sky-500/20 border-sky-400/50 text-white' : 'bg-slate-900/50 border-transparent text-slate-400 hover:bg-slate-800/60'}">
+                        <div class="flex items-center gap-2 font-semibold">
+                            <span class="w-2 h-2 rounded-full ${dotColor} shrink-0"></span>
+                            <span>${step.title}</span>
+                        </div>
+                        ${isActive ? `<p class="text-[11px] text-slate-200 mt-1 pl-4 leading-snug">${step.detail}</p>` : ''}
+                    </div>
+                `;
+            }).join('');
+
+            const activeStep = cfg.steps[currentCircStep];
+            selectedPartId = activeStep.focus;
+            updateHighlights();
+        }
+
+        function nextCircStep() {
+            const total = CIRCULATION_MODES[currentMode].steps.length;
+            currentCircStep = (currentCircStep + 1) % total;
+            renderCirculationSteps();
+        }
+
+        function prevCircStep() {
+            const total = CIRCULATION_MODES[currentMode].steps.length;
+            currentCircStep = (currentCircStep - 1 + total) % total;
+            renderCirculationSteps();
+        }
+
+        function jumpToCircStep(idx) {
+            currentCircStep = idx;
+            renderCirculationSteps();
+        }
+
+        // =========================================================================
+        // 10. UI LISTS & 3D LABELS
+        // =========================================================================
+        function buildSidebarList() {
+            const container = document.getElementById('parts-list-container');
+            container.innerHTML = Object.values(HEART_PARTS_DATA).map(part => {
+                const dotClass = part.bloodType === 'O2'
+                    ? 'bg-rose-500'
+                    : (part.bloodType === 'CO2'
+                        ? 'bg-blue-500'
+                        : (part.bloodType === 'GAS' ? 'bg-purple-400' : 'bg-amber-400'));
+                const tagHtml = part.isOrgan
+                    ? `<span class="text-[9px] px-1.5 py-0.5 rounded bg-indigo-500/25 text-indigo-300 border border-indigo-400/30 shrink-0">Organ</span>`
+                    : '';
+                return `
+                    <button onclick="selectHeartPart('${part.id}')" id="sidebar-item-${part.id}" class="sidebar-part-btn w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-slate-300 hover:bg-slate-800/80 hover:text-white transition flex items-center justify-between gap-2 border border-transparent">
+                        <div class="flex items-center gap-2 truncate">
+                            <span class="w-2.5 h-2.5 rounded-full ${dotClass} shrink-0"></span>
+                            <span class="truncate">${part.name}</span>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                            ${tagHtml}
+                            <span class="text-slate-500">›</span>
+                        </div>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function updateSidebarActiveState() {
+            document.querySelectorAll('.sidebar-part-btn').forEach(btn => {
+                btn.classList.remove('bg-sky-500/20', 'border-sky-400/40', 'text-white');
+                btn.classList.add('text-slate-300', 'border-transparent');
+            });
+            if (selectedPartId) {
+                const active = document.getElementById(`sidebar-item-${selectedPartId}`);
+                if (active) {
+                    active.classList.remove('text-slate-300', 'border-transparent');
+                    active.classList.add('bg-sky-500/20', 'border-sky-400/40', 'text-white');
+                }
+            }
+        }
+
+        function build3DLabels() {
+            const container = document.getElementById('labels-container');
+            container.innerHTML = Object.values(HEART_PARTS_DATA).map(part => {
+                const borderClass = part.bloodType === 'O2'
+                    ? 'border-rose-500/60'
+                    : (part.bloodType === 'CO2'
+                        ? 'border-blue-400/60'
+                        : (part.bloodType === 'GAS' ? 'border-purple-400/60' : 'border-amber-400/60'));
+                const dotClass = part.bloodType === 'O2'
+                    ? 'bg-rose-500'
+                    : (part.bloodType === 'CO2'
+                        ? 'bg-blue-400'
+                        : (part.bloodType === 'GAS' ? 'bg-purple-400' : 'bg-amber-400'));
+                const shortName = part.name.split(' (')[0];
+                return `
+                    <div id="label-3d-${part.id}" onclick="selectHeartPart('${part.id}')" class="label-3d px-2.5 py-1 rounded-full bg-slate-950/85 backdrop-blur-md border ${borderClass} text-[10px] font-semibold text-white shadow-lg flex items-center gap-1.5 whitespace-nowrap">
+                        <span class="w-1.5 h-1.5 rounded-full ${dotClass}"></span>
+                        <span>${shortName}</span>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function update3DLabelsPosition() {
+            const container = document.getElementById('labels-container');
+            if (!showLabels) {
+                container.style.display = 'none';
+                return;
+            }
+            container.style.display = 'block';
+
+            Object.values(HEART_PARTS_DATA).forEach(part => {
+                const el = document.getElementById(`label-3d-${part.id}`);
+                if (!el) return;
+
+                if (part.isOrgan && !isFullBodyView) {
+                    el.style.opacity = '0';
+                    el.style.pointerEvents = 'none';
+                    return;
+                }
+
+                const vec = new THREE.Vector3(...part.labelPos);
+                vec.applyMatrix4(part.isOrgan ? fullBodyGroup.matrixWorld : heartGroup.matrixWorld);
+                vec.project(camera);
+
+                if (vec.z > 1) {
+                    el.style.opacity = '0';
+                    el.style.pointerEvents = 'none';
+                } else {
+                    const x = (vec.x * 0.5 + 0.5) * window.innerWidth;
+                    const y = (-(vec.y * 0.5) + 0.5) * window.innerHeight;
+                    el.style.left = `${x}px`;
+                    el.style.top = `${y}px`;
+                    el.style.opacity = '1';
+                    el.style.pointerEvents = 'auto';
+                }
+            });
+        }
+
+        function togglePlayPause() {
+            isPlaying = !isPlaying;
+            const text = document.getElementById('text-play-pause');
+            const headerIcon = document.getElementById('header-heart-icon');
+
+            if (isPlaying) {
+                text.textContent = '⏸ Jeda';
+                headerIcon.style.animationPlayState = 'running';
+            } else {
+                text.textContent = '▶ Putar';
+                headerIcon.style.animationPlayState = 'paused';
+            }
+        }
+
+        function updateBPM(val) {
+            bpm = parseInt(val, 10);
+            document.getElementById('bpm-value').textContent = `${bpm} BPM`;
+            const duration = (60 / bpm).toFixed(2);
+            document.getElementById('header-heart-icon').style.animationDuration = `${duration}s`;
+        }
+
+        function toggleXRay() {
+            isXRay = !isXRay;
+            const btn = document.getElementById('btn-xray');
+            if (isXRay) {
+                btn.classList.remove('bg-slate-800/90', 'text-slate-300', 'border-slate-700');
+                btn.classList.add('bg-sky-500/25', 'text-sky-200', 'border-sky-400/40');
+            } else {
+                btn.classList.remove('bg-sky-500/25', 'text-sky-200', 'border-sky-400/40');
+                btn.classList.add('bg-slate-800/90', 'text-slate-300', 'border-slate-700');
+            }
+            updateTransparencyState();
+        }
+
+        function updateTransparencyState() {
+            Object.keys(partMeshes).forEach(partId => {
+                const isOrgan = HEART_PARTS_DATA[partId]?.isOrgan;
+                partMeshes[partId].forEach(mesh => {
+                    mesh.material.opacity = isOrgan ? 0.54 : (isXRay ? 0.56 : 0.96);
+                    mesh.material.depthWrite = isOrgan ? false : !isXRay;
+                    mesh.material.needsUpdate = true;
+                });
+            });
+            updateHighlights();
+        }
+
+        function toggleLabels() {
+            showLabels = !showLabels;
+            const btn = document.getElementById('btn-labels');
+            if (showLabels) {
+                btn.classList.remove('opacity-50');
+            } else {
+                btn.classList.add('opacity-50');
+            }
+        }
+
+        function toggleSidebar() {
+            const sidebar = document.getElementById('parts-sidebar');
+            sidebar.classList.toggle('-translate-x-[115%]');
+        }
+
+        function resetCamera() {
+            selectedPartId = null;
+            updateHighlights();
+            updateSidebarActiveState();
+            if (isFullBodyView) {
+                targetCameraPos = currentMode === 'pulmonary'
+                    ? new THREE.Vector3(0, 1.0, 12.8)
+                    : new THREE.Vector3(0, 0.2, 21.8);
+            } else {
+                targetCameraPos = currentMode === 'explore'
+                    ? new THREE.Vector3(0, 0.6, 8.2)
+                    : new THREE.Vector3(0, 0.5, 11.2);
+            }
+        }
+
+        function onWindowResize() {
+            if (!camera || !renderer) return;
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // =========================================================================
+        // 10B. PROCEDURAL DYNAMIC QUIZ ENGINE (100% FRESH SET PER SESSION)
+        // =========================================================================
+        const QUIZ_SESSION_STORAGE_KEY = 'kardio3d_recent_quiz_signatures_v1';
+        const QUESTIONS_PER_SESSION = 6;
+
+        let recentQuestionSignatures = new Set();
+        let currentQuizQuestions = [];
+        let currentQuizIndex = 0;
+        let currentQuizScore = 0;
+        let currentQuizAnswers = [];
+        let hasAnsweredCurrentQuestion = false;
+        let quizSessionCounter = 0;
+
+        function loadRecentSignatures() {
+            try {
+                const raw = sessionStorage.getItem(QUIZ_SESSION_STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed)) {
+                        recentQuestionSignatures = new Set(parsed);
+                    }
+                }
+            } catch (e) {
+                recentQuestionSignatures = new Set();
+            }
+        }
+
+        function saveRecentSignatures(newSigs) {
+            newSigs.forEach(s => recentQuestionSignatures.add(s));
+            // Keep bounded history so pool always has room while avoiding immediate repeats
+            const arr = Array.from(recentQuestionSignatures);
+            const trimmed = arr.slice(-90);
+            recentQuestionSignatures = new Set(trimmed);
+            try {
+                sessionStorage.setItem(QUIZ_SESSION_STORAGE_KEY, JSON.stringify(trimmed));
+            } catch (e) {
+                // Ignore storage quota errors
+            }
+        }
+
+        function shuffleArray(arr) {
+            const copy = arr.slice();
+            for (let i = copy.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [copy[i], copy[j]] = [copy[j], copy[i]];
+            }
+            return copy;
+        }
+
+        function pickRandomDistractors(correctText, poolTexts, count = 3) {
+            const uniqueOthers = Array.from(new Set(poolTexts.filter(item => item && item !== correctText)));
+            return shuffleArray(uniqueOthers).slice(0, count);
+        }
+
+        function buildOptionSet(correctText, distractorTexts) {
+            const cleanDistractors = shuffleArray(
+                Array.from(new Set(distractorTexts.filter(d => d && d !== correctText)))
+            ).slice(0, 3);
+
+            const combined = [
+                { text: correctText, isCorrect: true },
+                ...cleanDistractors.map(d => ({ text: d, isCorrect: false }))
+            ];
+            return shuffleArray(combined);
+        }
+
+        function generateProceduralQuestionPool() {
+            const allParts = Object.values(HEART_PARTS_DATA);
+            const heartOnlyParts = allParts.filter(p => !p.isOrgan);
+            const organParts = allParts.filter(p => p.isOrgan);
+            const allNames = allParts.map(p => p.name);
+            const pool = [];
+
+            // TYPE 1: Identifikasi Bagian dari Fungsi Utama (Variasi pembuka kalimat acak)
+            const funcTemplates = [
+                (fn) => `Bagian anatomi manakah yang memiliki fungsi utama: "${fn}"?`,
+                (fn) => `Berdasarkan perannya dalam sistem kardiovaskular, struktur manakah yang bertugas untuk "${fn}"?`,
+                (fn) => `Temukan bagian jantung/tubuh yang menjalankan fungsi berikut: "${fn}"`
+            ];
+            allParts.forEach((part, idx) => {
+                const tpl = funcTemplates[(idx + quizSessionCounter) % funcTemplates.length];
+                pool.push({
+                    sig: `func_${part.id}_${idx % funcTemplates.length}`,
+                    category: 'Fungsi Anatomi',
+                    highlightPartId: part.id,
+                    question: tpl(part.function),
+                    options: buildOptionSet(part.name, allNames),
+                    explanation: `${part.name} (${part.latin}) berfungsi untuk ${part.function.toLowerCase()}`
+                });
+            });
+
+            // TYPE 2: Identifikasi Nama Latin
+            allParts.forEach(part => {
+                pool.push({
+                    sig: `latin_${part.id}`,
+                    category: 'Istilah Latin',
+                    highlightPartId: part.id,
+                    question: `Istilah medis/Latin "${part.latin}" merujuk pada bagian yang mana?`,
+                    options: buildOptionSet(part.name, allNames),
+                    explanation: `"${part.latin}" adalah nama ilmiah/Latin untuk ${part.name}.`
+                });
+            });
+
+            // TYPE 3: Kandungan O2 vs CO2 / Pertukaran Gas
+            const bloodParts = allParts.filter(p => p.bloodType === 'O2' || p.bloodType === 'CO2');
+            bloodParts.forEach((part, idx) => {
+                const isO2 = part.bloodType === 'O2';
+                const askRich = (idx + quizSessionCounter) % 2 === 0;
+                const qText = askRich
+                    ? `Darah yang berada pada ${part.name} didominasi oleh kandungan gas apa?`
+                    : `Manakah pernyataan yang paling tepat mengenai kondisi darah pada ${part.name}?`;
+
+                if (askRich) {
+                    pool.push({
+                        sig: `gas_rich_${part.id}`,
+                        category: 'Kandungan Gas Darah',
+                        highlightPartId: part.id,
+                        question: qText,
+                        options: buildOptionSet(
+                            isO2 ? 'Darah kaya Oksigen (O₂)' : 'Darah kaya Karbon Dioksida (CO₂)',
+                            [
+                                isO2 ? 'Darah kaya Karbon Dioksida (CO₂)' : 'Darah kaya Oksigen (O₂)',
+                                'Campuran setara Nitrogen dan Helium murni',
+                                'Darah tanpa sel darah merah dan hemoglobin'
+                            ]
+                        ),
+                        explanation: `${part.name} mengalirkan ${part.bloodLabel.toLowerCase()}.`
+                    });
+                } else {
+                    pool.push({
+                        sig: `gas_stmt_${part.id}`,
+                        category: 'Kandungan Gas Darah',
+                        highlightPartId: part.id,
+                        question: qText,
+                        options: buildOptionSet(
+                            part.bloodLabel,
+                            [
+                                isO2 ? 'Darah Kaya CO₂ (Miskin Oksigen)' : 'Darah Kaya O₂ (Oksigen)',
+                                'Hanya mengalirkan cairan limfa tanpa sel darah',
+                                'Selalu bertukar gas O₂ menjadi CO₂ di dalam lumennya'
+                            ]
+                        ),
+                        explanation: `Pada ${part.name}, karakteristik aliran darahnya adalah: ${part.bloodLabel}.`
+                    });
+                }
+            });
+
+            // TYPE 4: Asal Darah & Tujuan Berikutnya
+            allParts.forEach((part, idx) => {
+                const askFrom = (idx + quizSessionCounter) % 2 === 0;
+                if (askFrom) {
+                    const otherOrigins = allParts.filter(p => p.id !== part.id).map(p => p.from);
+                    pool.push({
+                        sig: `origin_${part.id}`,
+                        category: 'Arah Aliran Darah',
+                        highlightPartId: part.id,
+                        question: `Dari manakah asal aliran darah yang masuk ke ${part.name}?`,
+                        options: buildOptionSet(part.from, otherOrigins),
+                        explanation: `Darah yang menuju ${part.name} berasal dari ${part.from}.`
+                    });
+                } else {
+                    const otherTargets = allParts.filter(p => p.id !== part.id).map(p => p.to);
+                    pool.push({
+                        sig: `dest_${part.id}`,
+                        category: 'Arah Aliran Darah',
+                        highlightPartId: part.id,
+                        question: `Ke manakah aliran darah dari ${part.name} akan diteruskan berikutnya?`,
+                        options: buildOptionSet(part.to, otherTargets),
+                        explanation: `Setelah melalui ${part.name}, darah dialirkan menuju ${part.to}.`
+                    });
+                }
+            });
+
+            // TYPE 5: Fakta Medis & Karakteristik Khusus
+            allParts.forEach(part => {
+                const otherFacts = allParts.filter(p => p.id !== part.id).map(p => p.fact);
+                pool.push({
+                    sig: `fact_${part.id}`,
+                    category: 'Fakta Medis',
+                    highlightPartId: part.id,
+                    question: `Fakta medis manakah yang sesuai dengan ${part.name}?`,
+                    options: buildOptionSet(part.fact, otherFacts),
+                    explanation: `Fakta untuk ${part.name}: ${part.fact}`
+                });
+            });
+
+            // TYPE 6: Peredaran Darah Kecil (Pulmonal) vs Besar (Sistemik)
+            const pulSteps = CIRCULATION_MODES.pulmonary.steps;
+            const sysSteps = CIRCULATION_MODES.systemic.steps;
+
+            pulSteps.forEach((st, i) => {
+                const sysEquivalent = sysSteps[i] ? sysSteps[i].title : 'Aorta & Arteri Tubuh';
+                pool.push({
+                    sig: `circ_pul_${i}`,
+                    category: 'Peredaran Darah Kecil',
+                    highlightPartId: st.focus,
+                    question: `Dalam Peredaran Darah Kecil (Pulmonal), tahap ke-${i + 1} berpusat pada bagian mana?`,
+                    options: buildOptionSet(st.title, [
+                        sysEquivalent,
+                        'Bilik Kiri (Ventrikel Kiri)',
+                        'Organ & Jaringan Tubuh Bawah'
+                    ]),
+                    explanation: `Tahap ke-${i + 1} peredaran kecil adalah ${st.title}: ${st.detail}`
+                });
+            });
+
+            sysSteps.forEach((st, i) => {
+                const pulEquivalent = pulSteps[i] ? pulSteps[i].title : 'Arteri Pulmonalis';
+                pool.push({
+                    sig: `circ_sys_${i}`,
+                    category: 'Peredaran Darah Besar',
+                    highlightPartId: st.focus,
+                    question: `Pada Peredaran Darah Besar (Sistemik), urutan ke-${i + 1} melibatkan bagian manakah?`,
+                    options: buildOptionSet(st.title, [
+                        pulEquivalent,
+                        'Arteri Pulmonalis',
+                        'Kapiler Paru-Paru (Alveolus)'
+                    ]),
+                    explanation: `Tahap ke-${i + 1} peredaran besar adalah ${st.title}: ${st.detail}`
+                });
+            });
+
+            // TYPE 7: Skenario Mode Seluruh Tubuh (Paru-paru, Otak, Tubuh Bawah)
+            pool.push({
+                sig: 'body_scenario_lungs',
+                category: 'Mode Seluruh Tubuh',
+                highlightPartId: 'lungs',
+                question: 'Pada Mode Seluruh Tubuh, perubahan partikel darah dari biru (kaya CO₂) menjadi merah (kaya O₂) terjadi saat melewati organ apa?',
+                options: buildOptionSet('Paru-Paru (Kanan & Kiri)', [
+                    'Otak & Tubuh Bagian Atas',
+                    'Organ & Jaringan Tubuh Bawah',
+                    'Bilik Kiri (Ventrikel Kiri)'
+                ]),
+                explanation: 'Di alveolus Paru-Paru, CO₂ dilepaskan dan O₂ diikat darah sehingga warna partikel berubah dari biru menjadi merah.'
+            });
+
+            pool.push({
+                sig: 'body_scenario_deox',
+                category: 'Mode Seluruh Tubuh',
+                highlightPartId: 'lower_body_organs',
+                question: 'Mengapa warna partikel darah berubah dari merah (kaya O₂) menjadi biru (kaya CO₂) setelah melewati organ tubuh dan otak?',
+                options: buildOptionSet('Sel jaringan menyerap O₂ untuk metabolisme dan melepas CO₂ ke darah', [
+                    'Jantung memompa udara langsung ke pembuluh vena',
+                    'Katup jantung menyaring oksigen keluar dari sel darah merah',
+                    'Paru-paru menyerap oksigen dari pembuluh balik'
+                ]),
+                explanation: 'Jaringan tubuh (termasuk otak dan organ tubuh bawah) menggunakan O₂ dan menghasilkan CO₂ sebagai sisa metabolisme.'
+            });
+
+            pool.push({
+                sig: 'body_scenario_brain',
+                category: 'Mode Seluruh Tubuh',
+                highlightPartId: 'brain_upper_body',
+                question: 'Bagian manakah yang menerima darah segar beroksigen tinggi melalui percabangan lengkung Aorta ke arah atas?',
+                options: buildOptionSet('Otak & Tubuh Bagian Atas', [
+                    'Organ & Jaringan Tubuh Bawah',
+                    'Serambi Kanan (Atrium Kanan)',
+                    'Arteri Pulmonalis'
+                ]),
+                explanation: 'Lengkung Aorta bercabang ke atas menyuplai darah kaya O₂ ke Otak & Tubuh Bagian Atas, lalu kembali lewat Vena Kava Superior.'
+            });
+
+            // TYPE 8: Mekanika Pompa & Katup Jantung
+            pool.push({
+                sig: 'mechanics_valves_role',
+                category: 'Katup & Detak Jantung',
+                highlightPartId: 'heart_valves',
+                question: 'Apa peran utama Katup Jantung (Trikuspid & Mitral) selama siklus detak jantung?',
+                options: buildOptionSet('Menjaga aliran darah satu arah dan mencegah aliran balik saat bilik berkontraksi', [
+                    'Menghasilkan oksigen baru di dalam bilik jantung',
+                    'Mengubah darah vena menjadi darah arteri di tengah jantung',
+                    'Menurunkan detak jantung hingga 0 BPM saat istirahat'
+                ]),
+                explanation: 'Katup jantung membuka saat darah mengalir searah dan menutup rapat agar darah tidak mengalir balik.'
+            });
+
+            pool.push({
+                sig: 'mechanics_lv_thickness',
+                category: 'Katup & Detak Jantung',
+                highlightPartId: 'left_ventricle',
+                question: 'Mengapa dinding otot Bilik Kiri lebih tebal dibandingkan Bilik Kanan?',
+                options: buildOptionSet('Karena harus memompa darah bertekanan tinggi ke seluruh tubuh (sirkulasi sistemik)', [
+                    'Karena hanya menampung darah dari paru-paru yang berjarak 1 cm',
+                    'Karena bertugas menyaring karbon dioksida dari vena kava',
+                    'Karena tidak memiliki katup penghubung dengan serambi kiri'
+                ]),
+                explanation: 'Bilik Kiri memompa darah ke seluruh tubuh melalui Aorta sehingga membutuhkan dinding otot yang paling tebal dan kuat.'
+            });
+
+            // Ensure distractor variety across all generated items
+            return pool.map(item => {
+                if (item.options.length < 4) {
+                    const extra = pickRandomDistractors(
+                        item.options.find(o => o.isCorrect)?.text || '',
+                        allNames,
+                        4 - item.options.length
+                    );
+                    const merged = [
+                        ...item.options,
+                        ...extra.map(t => ({ text: t, isCorrect: false }))
+                    ];
+                    item.options = shuffleArray(merged).slice(0, 4);
+                }
+                return item;
+            });
+        }
+
+        function generateFreshQuizSet(count = QUESTIONS_PER_SESSION) {
+            loadRecentSignatures();
+            const fullPool = generateProceduralQuestionPool();
+
+            // Prefer questions that have NOT appeared in recent sessions
+            const unseenPool = fullPool.filter(q => !recentQuestionSignatures.has(q.sig));
+            const seenPool = fullPool.filter(q => recentQuestionSignatures.has(q.sig));
+
+            // Diversify categories within a single quiz set so every question feels distinct
+            const pickDiverse = (candidates, needed) => {
+                const shuffled = shuffleArray(candidates);
+                const chosen = [];
+                const usedCategories = new Set();
+
+                // First pass: pick distinct categories
+                for (const q of shuffled) {
+                    if (chosen.length >= needed) break;
+                    if (!usedCategories.has(q.category)) {
+                        chosen.push(q);
+                        usedCategories.add(q.category);
+                    }
+                }
+
+                // Second pass: fill remaining slots with shuffled unseen items
+                for (const q of shuffled) {
+                    if (chosen.length >= needed) break;
+                    if (!chosen.some(c => c.sig === q.sig)) {
+                        chosen.push(q);
+                    }
+                }
+                return chosen;
+            };
+
+            let selected = pickDiverse(unseenPool, count);
+
+            // If unseen pool had fewer than `count` items, reset history if needed or top up from shuffled seenPool
+            if (selected.length < count) {
+                if (unseenPool.length === 0) {
+                    recentQuestionSignatures.clear();
+                }
+                const remainingNeeded = count - selected.length;
+                const extraFromSeen = shuffleArray(seenPool)
+                    .filter(q => !selected.some(s => s.sig === q.sig))
+                    .slice(0, remainingNeeded);
+                selected = shuffleArray([...selected, ...extraFromSeen]);
+            } else {
+                selected = shuffleArray(selected);
+            }
+
+            saveRecentSignatures(selected.map(q => q.sig));
+            return selected;
+        }
+
+        function openQuizModal(forceNewSet = false) {
+            const modal = document.getElementById('quiz-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+
+            if (forceNewSet || currentQuizQuestions.length === 0) {
+                regenerateQuizSet();
+            } else {
+                renderCurrentQuizQuestion();
+            }
+        }
+
+        function closeQuizModal() {
+            const modal = document.getElementById('quiz-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function regenerateQuizSet() {
+            quizSessionCounter += 1;
+            currentQuizQuestions = generateFreshQuizSet(QUESTIONS_PER_SESSION);
+            currentQuizIndex = 0;
+            currentQuizScore = 0;
+            currentQuizAnswers = [];
+            hasAnsweredCurrentQuestion = false;
+
+            const randomTag = Math.floor(100 + Math.random() * 900);
+            document.getElementById('quiz-seed-badge').textContent = `Set #${quizSessionCounter} • ID-${randomTag}`;
+
+            document.getElementById('quiz-active-view').classList.remove('hidden');
+            document.getElementById('quiz-summary-view').classList.add('hidden');
+            document.getElementById('btn-quiz-next').classList.remove('hidden');
+            document.getElementById('btn-quiz-replay').classList.add('hidden');
+
+            renderCurrentQuizQuestion();
+        }
+
+        function renderCurrentQuizQuestion() {
+            const q = currentQuizQuestions[currentQuizIndex];
+            if (!q) return;
+
+            hasAnsweredCurrentQuestion = false;
+
+            const total = currentQuizQuestions.length;
+            document.getElementById('quiz-progress-text').textContent = `Soal ${currentQuizIndex + 1} dari ${total}`;
+            document.getElementById('quiz-progress-bar').style.width = `${((currentQuizIndex + 1) / total) * 100}%`;
+            document.getElementById('quiz-score-text').textContent = `Skor: ${currentQuizScore}`;
+            document.getElementById('quiz-category-badge').textContent = q.category;
+            document.getElementById('quiz-question-text').textContent = q.question;
+
+            const feedbackBox = document.getElementById('quiz-feedback-box');
+            feedbackBox.classList.add('hidden');
+
+            const nextBtn = document.getElementById('btn-quiz-next');
+            nextBtn.disabled = true;
+            nextBtn.textContent = currentQuizIndex === total - 1 ? 'Lihat Hasil Kuis ✓' : 'Soal Berikutnya →';
+
+            const optionLabels = ['A', 'B', 'C', 'D'];
+            const optionsContainer = document.getElementById('quiz-options-container');
+            optionsContainer.innerHTML = q.options.map((opt, idx) => `
+                <button onclick="submitQuizAnswer(${idx})" data-opt-idx="${idx}" class="quiz-option-btn w-full text-left p-3 rounded-2xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 text-xs sm:text-sm text-slate-100 flex items-start gap-2.5">
+                    <span class="w-6 h-6 rounded-lg bg-slate-800 border border-slate-600/70 text-sky-300 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">
+                        ${optionLabels[idx] || (idx + 1)}
+                    </span>
+                    <span class="leading-snug">${opt.text}</span>
+                </button>
+            `).join('');
+        }
+
+        function submitQuizAnswer(selectedIdx) {
+            if (hasAnsweredCurrentQuestion) return;
+            hasAnsweredCurrentQuestion = true;
+
+            const q = currentQuizQuestions[currentQuizIndex];
+            const chosenOpt = q.options[selectedIdx];
+            const isCorrect = Boolean(chosenOpt && chosenOpt.isCorrect);
+
+            if (isCorrect) {
+                currentQuizScore += 1;
+                document.getElementById('quiz-score-text').textContent = `Skor: ${currentQuizScore}`;
+            }
+
+            currentQuizAnswers.push({
+                question: q.question,
+                category: q.category,
+                selectedText: chosenOpt ? chosenOpt.text : '-',
+                correctText: q.options.find(o => o.isCorrect)?.text || '-',
+                isCorrect,
+                explanation: q.explanation,
+                highlightPartId: q.highlightPartId
+            });
+
+            const buttons = document.querySelectorAll('#quiz-options-container button');
+            buttons.forEach((btn, idx) => {
+                btn.disabled = true;
+                const opt = q.options[idx];
+                if (opt.isCorrect) {
+                    btn.classList.remove('bg-slate-900/90', 'border-slate-700/80');
+                    btn.classList.add('bg-emerald-950/80', 'border-emerald-400', 'text-emerald-100');
+                } else if (idx === selectedIdx && !opt.isCorrect) {
+                    btn.classList.remove('bg-slate-900/90', 'border-slate-700/80');
+                    btn.classList.add('bg-rose-950/80', 'border-rose-500', 'text-rose-100');
+                } else {
+                    btn.classList.add('opacity-55');
+                }
+            });
+
+            const feedbackBox = document.getElementById('quiz-feedback-box');
+            const feedbackTitle = document.getElementById('quiz-feedback-title');
+            const feedbackText = document.getElementById('quiz-feedback-text');
+
+            feedbackBox.classList.remove('hidden');
+            if (isCorrect) {
+                feedbackBox.className = 'rounded-2xl p-3.5 border text-xs leading-relaxed bg-emerald-950/60 border-emerald-500/40';
+                feedbackTitle.className = 'font-bold text-sm text-emerald-300';
+                feedbackTitle.textContent = '✓ Jawaban Tepat!';
+            } else {
+                feedbackBox.className = 'rounded-2xl p-3.5 border text-xs leading-relaxed bg-rose-950/60 border-rose-500/40';
+                feedbackTitle.className = 'font-bold text-sm text-rose-300';
+                feedbackTitle.textContent = '✕ Kurang Tepat';
+            }
+            feedbackText.textContent = q.explanation;
+
+            document.getElementById('btn-quiz-next').disabled = false;
+        }
+
+        function handleQuizNextAction() {
+            if (!hasAnsweredCurrentQuestion) return;
+
+            if (currentQuizIndex < currentQuizQuestions.length - 1) {
+                currentQuizIndex += 1;
+                renderCurrentQuizQuestion();
+            } else {
+                renderQuizSummary();
+            }
+        }
+
+        function renderQuizSummary() {
+            document.getElementById('quiz-active-view').classList.add('hidden');
+            document.getElementById('quiz-summary-view').classList.remove('hidden');
+            document.getElementById('btn-quiz-next').classList.add('hidden');
+            document.getElementById('btn-quiz-replay').classList.remove('hidden');
+
+            const total = currentQuizQuestions.length;
+            const ratio = total > 0 ? currentQuizScore / total : 0;
+
+            let emoji = '💪';
+            let title = 'Terus Berlatih!';
+            let msg = 'Coba eksplorasi bagian 3D dan simulasi peredaran darah, lalu mulai set soal baru.';
+
+            if (ratio === 1) {
+                emoji = '🏆';
+                title = 'Sempurna! Ahli Kardio3D';
+                msg = 'Semua jawaban benar! Kamu menguasai anatomi jantung & peredaran darah dengan sangat baik.';
+            } else if (ratio >= 0.7) {
+                emoji = '🌟';
+                title = 'Hebat Sekali!';
+                msg = 'Pemahaman kamu sudah kuat. Klik "Main Lagi (100% Soal Baru)" untuk tantangan segar!';
+            } else if (ratio >= 0.4) {
+                emoji = '👍';
+                title = 'Cukup Bagus!';
+                msg = 'Sudah ada beberapa jawaban tepat. Yuk coba lagi dengan set soal baru!';
+            }
+
+            document.getElementById('quiz-summary-emoji').textContent = emoji;
+            document.getElementById('quiz-summary-title').textContent = title;
+            document.getElementById('quiz-summary-score').textContent = `${currentQuizScore} / ${total}`;
+            document.getElementById('quiz-summary-msg').textContent = msg;
+
+            const reviewList = document.getElementById('quiz-review-list');
+            reviewList.innerHTML = currentQuizAnswers.map((item, idx) => `
+                <div class="p-3 rounded-2xl border ${item.isCorrect ? 'bg-emerald-950/30 border-emerald-500/30' : 'bg-rose-950/30 border-rose-500/30'}">
+                    <div class="flex items-center justify-between gap-2 mb-1">
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Soal ${idx + 1} • ${item.category}</span>
+                        <span class="text-[11px] font-bold ${item.isCorrect ? 'text-emerald-400' : 'text-rose-400'}">
+                            ${item.isCorrect ? '✓ Benar' : '✕ Salah'}
+                        </span>
+                    </div>
+                    <p class="font-semibold text-white mb-1">${item.question}</p>
+                    ${!item.isCorrect ? `<p class="text-rose-300 mb-0.5">Jawabanmu: ${item.selectedText}</p>` : ''}
+                    <p class="text-emerald-300 mb-1">Jawaban benar: ${item.correctText}</p>
+                    <p class="text-slate-300 text-[11px] leading-snug">${item.explanation}</p>
+                </div>
+            `).join('');
+        }
+
+        function highlightCurrentQuizPartIn3D() {
+            const q = currentQuizQuestions[currentQuizIndex];
+            if (!q || !q.highlightPartId) return;
+
+            const targetId = q.highlightPartId;
+            const partInfo = HEART_PARTS_DATA[targetId];
+            closeQuizModal();
+
+            if (partInfo && partInfo.isOrgan && !isFullBodyView) {
+                toggleFullBodyView(true);
+            }
+
+            selectedPartId = targetId;
+            updateHighlights();
+            updateSidebarActiveState();
+
+            if (partInfo && partInfo.cameraPos) {
+                targetCameraPos = new THREE.Vector3(...partInfo.cameraPos);
+            }
+        }
+
+        // =========================================================================
+        // 11. ANIMATION LOOP
+        // =========================================================================
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const dt = Math.min(clock.getDelta(), 0.1);
+            const pulseBoost = updateHeartbeatAnimation(dt);
+            updateBloodParticles(dt, pulseBoost);
+
+            if (targetCameraPos) {
+                camera.position.lerp(targetCameraPos, 0.06);
+                if (camera.position.distanceTo(targetCameraPos) < 0.05) {
+                    targetCameraPos = null;
+                }
+            }
+
+            if (controls) controls.update();
+            update3DLabelsPosition();
+            renderer.render(scene, camera);
+        }
+    </script>
+</body>
+</html>
